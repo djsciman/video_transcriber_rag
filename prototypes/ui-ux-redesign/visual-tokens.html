@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en" data-variant="A">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PROTOTYPE — Visual tokens for dense productivity</title>
+  <!--
+    Three token sets for the locked dense-productivity three-job shell,
+    switchable via ?variant= and the floating bar.
+    Layout is a stand-in so the coach can judge palette, type, density, and spacing.
+    Accept home, host pick, and component inventory stay on other tickets.
+    Motion stays in fog. Duplex print packet stays as specified (screen tokens only).
+  -->
+  <style>
+    :root {
+      --green-box: 2px dotted #16a34a;
+      --red-box: 2px dotted #dc2626;
+    }
+
+    html[data-variant="A"] {
+      --name: "Cool dense";
+      --bg: #e8eaef;
+      --surface: #ffffff;
+      --surface-2: #f4f5f8;
+      --ink: #12141a;
+      --ink-2: #3c4150;
+      --line: #d0d5dd;
+      --control-line: #767c87;
+      --accent: #3730a3;
+      --accent-ink: #ffffff;
+      --accent-soft: #e0e7ff;
+      --ok: #14532d;
+      --ok-soft: #dcfce7;
+      --warn: #9a3412;
+      --warn-soft: #ffedd5;
+      --gi: #1e3a8a;
+      --gi-soft: #dbeafe;
+      --nogi: #6b21a8;
+      --nogi-soft: #ede9fe;
+      --rail: #12141a;
+      --rail-ink: #e5e7eb;
+      --rail-muted: #9ca3af;
+      --shadow: 0 1px 0 rgba(18, 20, 26, 0.08);
+      --font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+      --size: 14px;
+      --leading: 1.4;
+      --space-1: 0.2rem;
+      --space-2: 0.4rem;
+      --space-3: 0.65rem;
+      --space-4: 1rem;
+      --radius: 6px;
+      --control-h: 28px;
+      --rail-w: 13.5rem;
+      --measure: 0.02em;
+    }
+
+    html[data-variant="B"] {
+      --name: "High-contrast charcoal";
+      --bg: #f6f6f4;
+      --surface: #ffffff;
+      --surface-2: #ecece8;
+      --ink: #0b0c0c;
+      --ink-2: #3d3d3a;
+      --line: #c8c8c0;
+      --control-line: #5c6370;
+      --accent: #0f3d38;
+      --accent-ink: #ffffff;
+      --accent-soft: #ccfbf1;
+      --ok: #14532d;
+      --ok-soft: #dcfce7;
+      --warn: #9a3412;
+      --warn-soft: #ffedd5;
+      --gi: #1e3a8a;
+      --gi-soft: #dbeafe;
+      --nogi: #6b21a8;
+      --nogi-soft: #ede9fe;
+      --rail: #0b0c0c;
+      --rail-ink: #f8fafc;
+      --rail-muted: #d6d3d1;
+      --shadow: none;
+      --font: "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+      --size: 13px;
+      --leading: 1.35;
+      --space-1: 0.12rem;
+      --space-2: 0.28rem;
+      --space-3: 0.45rem;
+      --space-4: 0.75rem;
+      --radius: 2px;
+      --control-h: 24px;
+      --rail-w: 12.25rem;
+      --measure: 0;
+    }
+
+    html[data-variant="C"] {
+      --name: "Warm workstation";
+      --bg: #e4e0d9;
+      --surface: #ffffff;
+      --surface-2: #f3f0ea;
+      --ink: #1a1916;
+      --ink-2: #4a4740;
+      --line: #d4cfc4;
+      --control-line: #6f6a5e;
+      --accent: #0f5c4c;
+      --accent-ink: #ffffff;
+      --accent-soft: #d1fae5;
+      --ok: #14532d;
+      --ok-soft: #dcfce7;
+      --warn: #9a3412;
+      --warn-soft: #ffedd5;
+      --gi: #1e3a8a;
+      --gi-soft: #dbeafe;
+      --nogi: #6b21a8;
+      --nogi-soft: #ede9fe;
+      --rail: #243028;
+      --rail-ink: #ecfdf5;
+      --rail-muted: #a8b5ad;
+      --shadow: 0 1px 2px rgba(26, 25, 22, 0.06), 0 8px 20px rgba(26, 25, 22, 0.05);
+      --font: "Segoe UI", "Source Sans 3", system-ui, sans-serif;
+      --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+      --size: 15px;
+      --leading: 1.45;
+      --space-1: 0.25rem;
+      --space-2: 0.5rem;
+      --space-3: 0.85rem;
+      --space-4: 1.15rem;
+      --radius: 8px;
+      --control-h: 32px;
+      --rail-w: 14.5rem;
+      --measure: -0.01em;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: var(--font);
+      font-size: var(--size);
+      line-height: var(--leading);
+      color: var(--ink);
+      background: var(--bg);
+      letter-spacing: var(--measure);
+      padding-bottom: 5.5rem;
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .banner, .question, .state-panel, .print-note {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      letter-spacing: 0;
+    }
+    .banner {
+      background: #7f1d1d;
+      color: #fafaf9;
+      padding: 0.55rem 1rem;
+      font-size: 0.85rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.7rem 1rem;
+      border: var(--red-box);
+    }
+    .banner strong { color: #fecaca; }
+    .banner code { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: #fecaca; }
+
+    .question, .state-panel, .print-note {
+      max-width: 78rem;
+      margin: 0.7rem auto 0;
+      padding: 0.7rem 0.9rem;
+      background: #fff7ed;
+      color: #7f1d1d;
+      border: var(--red-box);
+    }
+    .question summary { cursor: pointer; font-weight: 650; }
+    .question p { margin: 0.45rem 0 0; font-size: 0.88rem; max-width: 80ch; }
+    .state-panel h2, .print-note h2 {
+      margin: 0 0 0.35rem;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .token-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+      gap: 0.35rem 0.8rem;
+      font-size: 0.8rem;
+    }
+    .token-grid dt { color: #9f1239; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    .token-grid dd { margin: 0; font-weight: 650; color: #1c1917; word-break: break-word; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.5rem; }
+    .swatch {
+      width: 1.6rem; height: 1.6rem; border: 1px solid #7f1d1d; border-radius: 3px;
+    }
+
+    .app {
+      max-width: 78rem;
+      margin: 0.7rem auto 0;
+      padding: 0 0.6rem;
+    }
+    .shell {
+      border: var(--green-box);
+      display: grid;
+      grid-template-columns: var(--rail-w) 1fr;
+      min-height: 36rem;
+      background: var(--bg);
+    }
+    .rail {
+      background: var(--rail);
+      color: var(--rail-ink);
+      padding: var(--space-3);
+    }
+    .rail .brand {
+      font-size: 0.92rem;
+      font-weight: 650;
+      margin: 0 0 0.1rem;
+    }
+    .rail .sub {
+      margin: 0 0 var(--space-3);
+      color: var(--rail-muted);
+      font-size: 0.72rem;
+    }
+    .rail a {
+      display: block;
+      color: var(--rail-ink);
+      text-decoration: none;
+      padding: 0.4rem 0.5rem;
+      min-height: var(--control-h);
+      border-radius: var(--radius);
+      margin-bottom: var(--space-1);
+    }
+    .rail a[aria-current="page"] {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    .rail a:hover { background: color-mix(in srgb, var(--rail-ink) 12%, transparent); }
+    .rail .settings {
+      margin-top: var(--space-4);
+      border-top: 1px solid color-mix(in srgb, var(--rail-ink) 18%, transparent);
+      padding-top: var(--space-3);
+    }
+    .rail .settings button {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: var(--rail-ink);
+      border: 1px solid color-mix(in srgb, var(--rail-ink) 28%, transparent);
+    }
+
+    .main { min-width: 0; display: flex; flex-direction: column; }
+    .jobbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: var(--space-2) var(--space-3);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-2);
+    }
+    .job-signal {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      align-items: center;
+    }
+    .job-signal strong { font-size: 0.95rem; }
+    .work { padding: var(--space-3); flex: 1; }
+
+    [hidden] { display: none !important; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 1.35rem;
+      padding: 0 0.4rem;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .pill-gi { background: var(--gi-soft); color: var(--gi); }
+    .pill-nogi { background: var(--nogi-soft); color: var(--nogi); }
+    .pill-unrev { background: var(--warn-soft); color: var(--warn); }
+    .pill-ok { background: var(--ok-soft); color: var(--ok); }
+    .pill-inner { background: var(--accent-soft); color: var(--accent); }
+
+    .split {
+      display: grid;
+      grid-template-columns: 1.35fr 0.85fr;
+      gap: var(--space-3);
+    }
+    .card, .pane {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: var(--space-3);
+    }
+    .card h2, .pane h2 {
+      margin: 0 0 var(--space-2);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-2);
+      font-weight: 650;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      text-align: left;
+      padding: var(--space-2) var(--space-2);
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+    }
+    th {
+      color: var(--ink-2);
+      font-weight: 650;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+    }
+    tr[aria-selected="true"] { background: var(--accent-soft); }
+    tr:hover { background: var(--surface-2); }
+    .row-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      color: inherit;
+      min-height: var(--control-h);
+    }
+
+    label { display: block; font-size: 0.78rem; margin: var(--space-2) 0 var(--space-1); color: var(--ink-2); }
+    input, select, textarea {
+      font: inherit;
+      width: 100%;
+      border: 1px solid var(--control-line);
+      border-radius: var(--radius);
+      padding: 0.28rem 0.4rem;
+      min-height: var(--control-h);
+      background: var(--surface);
+      color: var(--ink);
+    }
+    textarea { min-height: 5.5rem; }
+    .row {
+      display: flex;
+      gap: var(--space-2);
+      flex-wrap: wrap;
+      margin-top: var(--space-2);
+      align-items: center;
+    }
+    button {
+      font: inherit;
+      cursor: pointer;
+      border: 1px solid var(--control-line);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: var(--radius);
+      padding: 0 0.65rem;
+      min-height: var(--control-h);
+    }
+    button:hover { background: var(--surface-2); }
+    button.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    .tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); margin-bottom: var(--space-2); }
+    .tabs button {
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: transparent;
+      color: var(--ink-2);
+      min-height: var(--control-h);
+    }
+    .tabs button[aria-selected="true"] {
+      color: var(--ink);
+      border-bottom-color: var(--accent);
+      font-weight: 650;
+    }
+    .muted { color: var(--ink-2); font-size: 0.86rem; }
+    .mono { font-family: var(--mono); font-size: 0.78rem; }
+    .map {
+      background: var(--surface-2);
+      border: 1px dashed var(--control-line);
+      border-radius: var(--radius);
+      min-height: 8.5rem;
+      position: relative;
+    }
+    .node {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      background: var(--accent);
+      color: var(--accent-ink);
+      border: 0;
+      font-size: 0.75rem;
+    }
+
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 1rem;
+      transform: translateX(-50%);
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: #0c0a09;
+      color: #fafaf9;
+      padding: 0.45rem 0.6rem;
+      border-radius: 999px;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.28);
+      border: var(--red-box);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 0.85rem;
+      letter-spacing: 0;
+    }
+    .switcher button {
+      width: 2rem;
+      height: 2rem;
+      min-height: 24px;
+      border-radius: 999px;
+      background: #292524;
+      color: #fff;
+      border-color: #44403c;
+    }
+    .switcher .name { min-width: 16.5rem; text-align: center; }
+
+    .job { display: none; }
+    .job.on { display: block; }
+
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 1fr; }
+      .rail { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
+      .rail .sub, .rail .settings { display: none; }
+      .rail a { display: inline-flex; align-items: center; margin: 0; }
+      .split { grid-template-columns: 1fr; }
+    }
+    @media print {
+      .banner, .question, .state-panel, .print-note, .switcher, .rail { display: none !important; }
+      .shell { display: block; border: 0; }
+      @page { margin: 0.5in; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <strong>PROTOTYPE — throwaway, do not merge as product code</strong>
+    <span>Red dotted = prototype chrome. Green dotted = proposed coach UI (tokens on a stand-in three-job shell).</span>
+    <code>prototypes/ui-ux-redesign/visual-tokens.html</code>
+  </div>
+
+  <div class="question">
+    <details>
+      <summary>Question this prototype answers</summary>
+      <p>
+        What token set (palette, type, density, spacing) should the dense-productivity three-job shell use?
+        Review locked the issue-87 productivity candidate. Navy/ice-blue on the issue-90 throwaways is prototype skin only.
+        Spec-70 cream/serif paper-ink is historical. Motion stays in fog. Host pick and component inventory are out of scope.
+        Flip A / B / C; steal bits if you want. This file does not lock Accept home layout.
+      </p>
+    </details>
+  </div>
+
+  <section class="state-panel" aria-live="polite">
+    <h2>Current tokens</h2>
+    <dl class="token-grid" id="token-grid"></dl>
+    <div class="swatches" id="swatches"></div>
+  </section>
+
+  <aside class="print-note">
+    <h2>Print</h2>
+    <p style="margin:0;font-size:0.88rem;max-width:80ch">
+      Duplex print packet stays as specified (letter, 0.5 in, landscape canvas / portrait class cards).
+      These tokens are for the screen shell only.
+    </p>
+  </aside>
+
+  <div class="app">
+    <div class="shell">
+      <nav class="rail" aria-label="Jobs">
+        <p class="brand">Coach-only advising</p>
+        <p class="sub">Three jobs</p>
+        <a href="#accept" data-job="accept" aria-current="page">Accept</a>
+        <a href="#curate" data-job="curate">Curate</a>
+        <a href="#build" data-job="build">Build a unit</a>
+        <div class="settings">
+          <button type="button" id="settings-btn">Settings</button>
+        </div>
+      </nav>
+      <div class="main">
+        <div class="jobbar">
+          <div class="job-signal">
+            <strong id="outer-job">Accept</strong>
+            <span class="pill pill-inner" id="inner-job" hidden>Accept this technique</span>
+            <span class="pill pill-gi">gi</span>
+          </div>
+          <span class="muted" id="next-step">Next: Curate this row</span>
+        </div>
+        <div class="work">
+          <section class="job on" id="job-accept">
+            <div class="split">
+              <div class="pane">
+                <h2>Find</h2>
+                <div class="tabs" role="tablist" aria-label="Find method">
+                  <button type="button" role="tab" aria-selected="true">Hop browse</button>
+                  <button type="button" role="tab" aria-selected="false">Keyword</button>
+                  <button type="button" role="tab" aria-selected="false">Sentence find</button>
+                </div>
+                <label for="filter">Filter</label>
+                <input id="filter" value="hip bump">
+                <table>
+                  <thead>
+                    <tr><th>Row</th><th>Kind</th><th>Stamp</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr aria-selected="true">
+                      <td><button class="row-btn" type="button">Sit-up bump from closed guard</button></td>
+                      <td>technique</td>
+                      <td><span class="pill pill-unrev">unreviewed</span></td>
+                    </tr>
+                    <tr>
+                      <td><button class="row-btn" type="button">Hip bump to technical stand-up</button></td>
+                      <td>technique</td>
+                      <td><span class="pill pill-ok">reviewed</span></td>
+                    </tr>
+                    <tr>
+                      <td><button class="row-btn" type="button">Close the elbow before the sit-up</button></td>
+                      <td>concept</td>
+                      <td><span class="pill pill-unrev">unreviewed</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="card">
+                <h2>This technique</h2>
+                <p style="margin:0 0 var(--space-2)"><strong>Sit-up bump from closed guard</strong></p>
+                <p class="muted">Marcelo Butterfly · S01E01 · 0:42</p>
+                <label for="named">Named move</label>
+                <input id="named" value="Hip bump sweep">
+                <label for="steps">Steps</label>
+                <textarea id="steps">Close the elbow. Sit up to the hip. Post and bump.</textarea>
+                <p class="mono muted">unique identifier appears on Accept</p>
+                <div class="row">
+                  <button class="primary" type="button" id="save-accept">Save and Accept</button>
+                  <button type="button" id="save-only">Save</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="job" id="job-curate">
+            <div class="split">
+              <div class="card">
+                <h2>Pointer</h2>
+                <p class="muted">Approved technique points at a unique identifier. Decorators live here.</p>
+                <label for="system">Catalog system</label>
+                <select id="system">
+                  <option>Closed guard sit-up dilemma</option>
+                  <option>Butterfly entries</option>
+                </select>
+                <label for="notes">Coach notes</label>
+                <textarea id="notes">Use after they post the far hand.</textarea>
+                <div class="row">
+                  <button class="primary" type="button">Place on named move</button>
+                  <button type="button">Named moves sub-job</button>
+                </div>
+              </div>
+              <div class="card">
+                <h2>On-the-fly Accept</h2>
+                <p class="muted">Unreviewed rows open Accept on this screen, then Curate continues.</p>
+                <p><span class="pill pill-unrev">unreviewed</span> Close the elbow before the sit-up</p>
+                <div class="row">
+                  <button type="button" data-inner="1">Accept this concept</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="job" id="job-build">
+            <div class="split">
+              <div class="pane">
+                <h2>Tight waist · briefing + system</h2>
+                <p class="muted">Briefing-plus-system stay coupled. Design-plus-convert stay coupled.</p>
+                <div class="map" aria-label="Design stand-in">
+                  <button class="node" style="left:28%;top:58%" type="button">Closed guard</button>
+                  <button class="node" style="left:58%;top:36%" type="button">Hip bump sweep</button>
+                  <button class="node" style="left:78%;top:64%" type="button">Stand-up</button>
+                </div>
+                <div class="row">
+                  <button class="primary" type="button">Propose canvas and Draft</button>
+                  <button type="button">Convert</button>
+                </div>
+              </div>
+              <div class="card">
+                <h2>Class 1</h2>
+                <table>
+                  <thead><tr><th>Lesson</th><th>Type</th></tr></thead>
+                  <tbody>
+                    <tr><td>Hip bump from closed guard</td><td>technique</td></tr>
+                    <tr><td>Bump to the knee line</td><td>drill</td></tr>
+                  </tbody>
+                </table>
+                <div class="row">
+                  <button type="button" data-inner="1">Accept a row into this unit</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="switcher" id="switcher">
+    <button type="button" id="prev-v" aria-label="Previous variant">←</button>
+    <div class="name" id="switcher-name">A (Cool dense)</div>
+    <button type="button" id="next-v" aria-label="Next variant">→</button>
+  </div>
+
+  <script>
+    (function () {
+      var VARIANTS = [
+        { id: "A", name: "Cool dense" },
+        { id: "B", name: "High-contrast charcoal" },
+        { id: "C", name: "Warm workstation" }
+      ];
+      var KEYS = [
+        ["name", "--name"],
+        ["ink", "--ink"],
+        ["bg", "--bg"],
+        ["surface", "--surface"],
+        ["accent", "--accent"],
+        ["font", "--font"],
+        ["size", "--size"],
+        ["leading", "--leading"],
+        ["space-3", "--space-3"],
+        ["radius", "--radius"],
+        ["control-h", "--control-h"]
+      ];
+      var SWATCH = ["--ink", "--bg", "--surface", "--accent", "--accent-soft", "--warn-soft", "--ok-soft", "--rail"];
+
+      function currentId() {
+        var v = new URLSearchParams(location.search).get("variant") || "A";
+        v = v.toUpperCase();
+        return VARIANTS.some(function (x) { return x.id === v; }) ? v : "A";
+      }
+      function meta(id) {
+        return VARIANTS.filter(function (x) { return x.id === id; })[0];
+      }
+      function apply(id) {
+        document.documentElement.setAttribute("data-variant", id);
+        var m = meta(id);
+        document.getElementById("switcher-name").textContent = id + " (" + m.name + ")";
+        var cs = getComputedStyle(document.documentElement);
+        var grid = document.getElementById("token-grid");
+        grid.innerHTML = KEYS.map(function (pair) {
+          return "<dt>" + pair[0] + "</dt><dd>" + cs.getPropertyValue(pair[1]).trim().replace(/^"|"$/g, "") + "</dd>";
+        }).join("");
+        var sw = document.getElementById("swatches");
+        sw.innerHTML = SWATCH.map(function (k) {
+          return '<span class="swatch" title="' + k + '" style="background:' + cs.getPropertyValue(k) + '"></span>';
+        }).join("");
+      }
+      function setVariant(id) {
+        var url = new URL(location.href);
+        url.searchParams.set("variant", id);
+        history.replaceState(null, "", url);
+        apply(id);
+      }
+      function cycle(delta) {
+        var ids = VARIANTS.map(function (x) { return x.id; });
+        var i = ids.indexOf(currentId());
+        setVariant(ids[(i + delta + ids.length) % ids.length]);
+      }
+      document.getElementById("prev-v").addEventListener("click", function () { cycle(-1); });
+      document.getElementById("next-v").addEventListener("click", function () { cycle(1); });
+      document.addEventListener("keydown", function (e) {
+        var t = e.target;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+        if (e.key === "ArrowLeft") cycle(-1);
+        if (e.key === "ArrowRight") cycle(1);
+      });
+
+      var jobs = { accept: "Accept", curate: "Curate", build: "Build a unit" };
+      var next = { accept: "Next: Curate this row", curate: "Next: Build a unit", build: "Next: Edit sheet / print" };
+      function showJob(name) {
+        Object.keys(jobs).forEach(function (id) {
+          document.getElementById("job-" + id).classList.toggle("on", id === name);
+        });
+        document.getElementById("outer-job").textContent = jobs[name];
+        document.getElementById("next-step").textContent = next[name];
+        document.querySelectorAll(".rail a[data-job]").forEach(function (a) {
+          if (a.getAttribute("data-job") === name) a.setAttribute("aria-current", "page");
+          else a.removeAttribute("aria-current");
+        });
+        var inner = document.getElementById("inner-job");
+        inner.hidden = name !== "build";
+        if (name === "build") inner.textContent = "Accept this technique";
+      }
+      document.querySelector(".rail").addEventListener("click", function (e) {
+        var a = e.target.closest("a[data-job]");
+        if (!a) return;
+        e.preventDefault();
+        showJob(a.getAttribute("data-job"));
+      });
+      document.body.addEventListener("click", function (e) {
+        if (e.target.closest("[data-inner]")) {
+          document.getElementById("inner-job").hidden = false;
+          document.getElementById("inner-job").textContent = "Accept this technique";
+        }
+      });
+      document.getElementById("save-accept").addEventListener("click", function () {
+        document.getElementById("next-step").textContent = "Accepted. Next: Curate this row";
+      });
+      document.getElementById("save-only").addEventListener("click", function () {
+        document.getElementById("next-step").textContent = "Saved, still unreviewed";
+      });
+      document.getElementById("settings-btn").addEventListener("click", function () {
+        document.getElementById("next-step").textContent = "Settings (video root, transcript folder, extracted-index path)";
+      });
+      document.querySelector(".tabs").addEventListener("click", function (e) {
+        var b = e.target.closest("button[role='tab']");
+        if (!b) return;
+        document.querySelectorAll(".tabs button").forEach(function (x) {
+          x.setAttribute("aria-selected", x === b ? "true" : "false");
+        });
+      });
+
+      apply(currentId());
+      var hash = (location.hash || "").replace("#", "");
+      if (jobs[hash]) showJob(hash);
+    })();
+  </script>
+</body>
+</html>
