@@ -8,12 +8,16 @@ import math
 import os
 import re
 import sqlite3
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
 from coach_app.citations import playback_handle, resolve_video_playback
 
 _RANGE = re.compile(r"(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)")
+UNIQUE_IDENTIFIER_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
 
 HOP_FIELDS = (
     "named_move",
@@ -24,7 +28,7 @@ HOP_FIELDS = (
     "end_occupancy",
     "end_position",
 )
-WRITABLE_FIELDS = HOP_FIELDS + ("technique_steps", "main_ideas")
+WRITABLE_FIELDS = HOP_FIELDS + ("technique_steps", "main_ideas", "concept")
 
 HOP_WALK_FILTERS = (
     "start_occupancy",
@@ -39,10 +43,11 @@ SENTENCE_FIND_HOPS = HOP_FIELDS + ("instructor",)
 
 _ROW_SELECT = """
             SELECT video_file, chapter_title, chapter_start, kind, array_index,
-                   status, named_move, ruleset, move_type, start_occupancy,
-                   start_position, end_occupancy, end_position, technique_steps,
-                   main_ideas, concept, instructor, instructional,
-                   transcript_folder, corpus_json_path, extract_json
+                   status, unique_identifier, named_move, ruleset, move_type,
+                   start_occupancy, start_position, end_occupancy, end_position,
+                   technique_steps, main_ideas, concept, instructor,
+                   instructional, transcript_folder, corpus_json_path,
+                   extract_json
             FROM extract
 """
 
@@ -140,6 +145,7 @@ class ExtractedRow:
     kind: str
     array_index: int
     status: str = ""
+    unique_identifier: str = ""
     named_move: str = ""
     ruleset: str = ""
     move_type: str = ""
@@ -219,8 +225,8 @@ class ExtractedIndex:
             for array_index, item in enumerate(techniques):
                 if not isinstance(item, dict):
                     continue
-                if self._reviewed_technique_exists(
-                    video_file, title, chapter_start, array_index
+                if self._reviewed_exists(
+                    video_file, title, chapter_start, "technique", array_index
                 ):
                     continue
                 extract = dict(item)
@@ -230,6 +236,15 @@ class ExtractedIndex:
                 }
                 steps = item.get("technique_steps") if isinstance(item.get("technique_steps"), str) else ""
                 ideas = item.get("main_ideas") if isinstance(item.get("main_ideas"), str) else ""
+                ident = self._available_unique_identifier(
+                    extract.get("unique_identifier")
+                )
+                if ident:
+                    extract["unique_identifier"] = ident
+                    status = "reviewed"
+                else:
+                    extract.pop("unique_identifier", None)
+                    status = "unreviewed"
                 embedding = self._embedding_blob(
                     self._technique_embed_text(hops["named_move"], steps, ideas)
                 )
@@ -239,7 +254,8 @@ class ExtractedIndex:
                     chapter_start=chapter_start,
                     kind="technique",
                     array_index=array_index,
-                    status="unreviewed",
+                    status=status,
+                    unique_identifier=ident,
                     hops=hops,
                     technique_steps=steps,
                     main_ideas=ideas,
@@ -255,24 +271,36 @@ class ExtractedIndex:
         concepts = chapter.get("concepts") if isinstance(chapter, dict) else None
         if isinstance(concepts, list):
             for array_index, item in enumerate(concepts):
-                if not isinstance(item, str):
+                if self._reviewed_exists(
+                    video_file, title, chapter_start, "concept", array_index
+                ):
                     continue
+                concept_text, ident = self._parse_concept_item(item)
+                if not concept_text:
+                    continue
+                ident = self._available_unique_identifier(ident)
+                extract = {"concept": concept_text}
+                status = "unreviewed"
+                if ident:
+                    extract["unique_identifier"] = ident
+                    status = "reviewed"
                 empty_hops = {field: "" for field in HOP_FIELDS}
-                embedding = self._embedding_blob(item)
+                embedding = self._embedding_blob(concept_text)
                 self._upsert(
                     video_file=video_file,
                     chapter_title=title,
                     chapter_start=chapter_start,
                     kind="concept",
                     array_index=array_index,
-                    status="",
+                    status=status,
+                    unique_identifier=ident,
                     hops=empty_hops,
                     technique_steps="",
                     main_ideas="",
-                    concept=item,
+                    concept=concept_text,
                     instructor=instructor,
                     instructional=instructional,
-                    extract={"concept": item},
+                    extract=extract,
                     transcript_folder=folder,
                     corpus_json_path=json_path,
                     embedding=embedding,
@@ -419,7 +447,10 @@ class ExtractedIndex:
         elif kind != "both":
             raise ValueError("kind must be 'techniques', 'concepts', or 'both'")
         sql += " ORDER BY video_file, chapter_start, kind, array_index"
-        cursor = self._conn.execute(sql, params)
+        try:
+            cursor = self._conn.execute(sql, params)
+        except sqlite3.OperationalError:
+            return ()
         return tuple(self._row_from_sql(row) for row in cursor)
 
     def sentence_find(self, sentence, kind="both") -> tuple[ExtractedRow, ...]:
@@ -547,6 +578,7 @@ class ExtractedIndex:
                 kind TEXT NOT NULL,
                 array_index INTEGER NOT NULL,
                 status TEXT NOT NULL DEFAULT '',
+                unique_identifier TEXT NOT NULL DEFAULT '',
                 named_move TEXT NOT NULL DEFAULT '',
                 ruleset TEXT NOT NULL DEFAULT '',
                 move_type TEXT NOT NULL DEFAULT '',
@@ -615,6 +647,13 @@ class ExtractedIndex:
             """
         )
         self._conn.execute("INSERT INTO extract_fts(extract_fts) VALUES ('rebuild')")
+        self._ensure_unique_identifier_column()
+        self._conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS extract_unique_identifier
+            ON extract(unique_identifier) WHERE unique_identifier != ''
+            """
+        )
         for column in (
             "named_move_stripped",
             "ruleset_stripped",
@@ -646,17 +685,18 @@ class ExtractedIndex:
             WHERE video_file = ?
               AND chapter_title = ?
               AND chapter_start = ?
-              AND NOT (kind = 'technique' AND status = 'reviewed')
+              AND status != 'reviewed'
             """,
             (video_file, chapter_title, chapter_start),
         )
         self._conn.commit()
 
-    def _reviewed_technique_exists(
+    def _reviewed_exists(
         self,
         video_file: str,
         chapter_title: str,
         chapter_start: float,
+        kind: str,
         array_index: int,
     ) -> bool:
         found = self._conn.execute(
@@ -665,11 +705,11 @@ class ExtractedIndex:
             WHERE video_file = ?
               AND chapter_title = ?
               AND chapter_start = ?
-              AND kind = 'technique'
+              AND kind = ?
               AND array_index = ?
               AND status = 'reviewed'
             """,
-            (video_file, chapter_title, chapter_start, array_index),
+            (video_file, chapter_title, chapter_start, kind, array_index),
         ).fetchone()
         return found is not None
 
@@ -683,18 +723,27 @@ class ExtractedIndex:
         corpus_root=None,
     ) -> None:
         current = self._load_sql(row)
-        if accept and current["kind"] == "concept":
-            raise ValueError("Concept rows cannot be accepted")
         hops = {field: current[field] for field in HOP_FIELDS}
         steps = current["technique_steps"]
         ideas = current["main_ideas"]
+        concept = current["concept"]
         extract = json.loads(current["extract_json"] or "{}")
         if not isinstance(extract, dict):
             extract = {}
+        ident = current["unique_identifier"] or ""
+        kind = current["kind"]
         for name, value in (fields or {}).items():
             if name not in WRITABLE_FIELDS:
                 continue
             text = value if isinstance(value, str) else ""
+            if kind == "concept":
+                if name != "concept":
+                    continue
+                concept = text
+                extract["concept"] = text
+                continue
+            if name == "concept":
+                continue
             if name in HOP_FIELDS:
                 hops[name] = text
             elif name == "technique_steps":
@@ -702,36 +751,53 @@ class ExtractedIndex:
             else:
                 ideas = text
             extract[name] = text
-        if accept:
+        if accept and kind != "concept":
             hops = {field: hops[field].rstrip("*") for field in HOP_FIELDS}
             for field in HOP_FIELDS:
                 stored = extract.get(field)
                 if isinstance(stored, str):
                     extract[field] = stored.rstrip("*")
-        old_text = self._technique_embed_text(
-            current["named_move"], current["technique_steps"], current["main_ideas"]
-        )
-        new_text = self._technique_embed_text(hops["named_move"], steps, ideas)
+        if kind == "concept":
+            old_text = current["concept"]
+            new_text = concept
+        else:
+            old_text = self._technique_embed_text(
+                current["named_move"],
+                current["technique_steps"],
+                current["main_ideas"],
+            )
+            new_text = self._technique_embed_text(hops["named_move"], steps, ideas)
         embedding = current["embedding"]
         if new_text != old_text:
             embedding = self._embedding_blob(new_text)
         stripped = {field: hops[field].rstrip("*") for field in HOP_FIELDS}
         status = "reviewed" if accept else current["status"]
+        if accept:
+            if not ident:
+                ident = self._mint_unique_identifier()
+            extract["unique_identifier"] = ident
+            if kind == "concept":
+                extract = {
+                    "concept": concept,
+                    "unique_identifier": ident,
+                }
         self._conn.execute(
             """
             UPDATE extract SET
-                status = ?,
+                status = ?, unique_identifier = ?,
                 named_move = ?, ruleset = ?, move_type = ?, start_occupancy = ?,
                 start_position = ?, end_occupancy = ?, end_position = ?,
                 named_move_stripped = ?, ruleset_stripped = ?, move_type_stripped = ?,
                 start_occupancy_stripped = ?, start_position_stripped = ?,
                 end_occupancy_stripped = ?, end_position_stripped = ?,
-                technique_steps = ?, main_ideas = ?, extract_json = ?, embedding = ?
+                technique_steps = ?, main_ideas = ?, concept = ?,
+                extract_json = ?, embedding = ?
             WHERE video_file = ? AND chapter_title = ? AND chapter_start = ?
               AND kind = ? AND array_index = ?
             """,
             (
                 status,
+                ident,
                 hops["named_move"],
                 hops["ruleset"],
                 hops["move_type"],
@@ -748,6 +814,7 @@ class ExtractedIndex:
                 stripped["end_position"],
                 steps,
                 ideas,
+                concept,
                 json.dumps(extract),
                 embedding,
                 current["video_file"],
@@ -759,7 +826,15 @@ class ExtractedIndex:
         )
         self._conn.commit()
         if write_back_corpus:
-            self._write_back_technique(current, extract, corpus_root=corpus_root)
+            if kind == "concept":
+                self._write_back_concept(
+                    current,
+                    concept=concept,
+                    unique_identifier=ident,
+                    corpus_root=corpus_root,
+                )
+            else:
+                self._write_back_technique(current, extract, corpus_root=corpus_root)
 
     def _load_sql(self, row) -> sqlite3.Row:
         found = self._conn.execute(
@@ -780,21 +855,68 @@ class ExtractedIndex:
             raise ValueError("Row is not in the extracted index")
         return found
 
+    def _write_back_concept(
+        self,
+        current: sqlite3.Row,
+        *,
+        concept: str,
+        unique_identifier: str,
+        corpus_root=None,
+    ) -> None:
+        path = self._corpus_path(current, corpus_root=corpus_root)
+        if path is None:
+            return
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        chapter = self._matching_chapter(payload, current)
+        if chapter is None:
+            return
+        concepts = chapter.get("concepts")
+        if not isinstance(concepts, list):
+            return
+        array_index = current["array_index"]
+        if array_index < 0 or array_index >= len(concepts):
+            return
+        slot = {"concept": concept}
+        if unique_identifier:
+            slot["unique_identifier"] = unique_identifier
+        concepts[array_index] = slot
+        path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
     def _write_back_technique(
         self, current: sqlite3.Row, extract: dict, corpus_root=None
     ) -> None:
+        path = self._corpus_path(current, corpus_root=corpus_root)
+        if path is None:
+            return
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        chapter = self._matching_chapter(payload, current)
+        if chapter is None:
+            return
+        techniques = chapter.get("techniques")
+        if not isinstance(techniques, list):
+            return
+        array_index = current["array_index"]
+        if array_index < 0 or array_index >= len(techniques):
+            return
+        techniques[array_index] = extract
+        path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        return
+
+    def _corpus_path(self, current: sqlite3.Row, corpus_root=None) -> Path | None:
         path_value = current["corpus_json_path"]
         if not path_value:
-            return
+            return None
         path = Path(path_value)
         if corpus_root is not None:
             path = Path(corpus_root) / path_value
         if not path.is_file():
-            return
-        payload = json.loads(path.read_text(encoding="utf-8"))
+            return None
+        return path
+
+    def _matching_chapter(self, payload, current: sqlite3.Row):
         chapters = payload.get("chapters")
         if not isinstance(chapters, list):
-            return
+            return None
         for chapter in chapters:
             if not isinstance(chapter, dict):
                 continue
@@ -805,17 +927,52 @@ class ExtractedIndex:
                 start = float(chapter.get("start"))
             except (TypeError, ValueError):
                 start = 0.0
-            if title != current["chapter_title"] or start != current["chapter_start"]:
-                continue
-            techniques = chapter.get("techniques")
-            if not isinstance(techniques, list):
-                return
-            array_index = current["array_index"]
-            if array_index < 0 or array_index >= len(techniques):
-                return
-            techniques[array_index] = extract
-            path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-            return
+            if title == current["chapter_title"] and start == current["chapter_start"]:
+                return chapter
+        return None
+
+    def _ensure_unique_identifier_column(self) -> None:
+        columns = [
+            info[1] for info in self._conn.execute("PRAGMA table_info(extract)")
+        ]
+        if "unique_identifier" not in columns:
+            self._conn.execute(
+                """
+                ALTER TABLE extract
+                ADD COLUMN unique_identifier TEXT NOT NULL DEFAULT ''
+                """
+            )
+            self._conn.commit()
+
+    def _mint_unique_identifier(self) -> str:
+        while True:
+            ident = str(uuid.uuid4())
+            if not self._unique_identifier_taken(ident):
+                return ident
+
+    def _unique_identifier_taken(self, ident: str) -> bool:
+        if not ident:
+            return False
+        found = self._conn.execute(
+            "SELECT 1 FROM extract WHERE unique_identifier = ?",
+            (ident,),
+        ).fetchone()
+        return found is not None
+
+    def _available_unique_identifier(self, value) -> str:
+        ident = canonical_unique_identifier(value)
+        if not ident or self._unique_identifier_taken(ident):
+            return ""
+        return ident
+
+    def _parse_concept_item(self, item) -> tuple[str, str]:
+        if isinstance(item, str):
+            return item.strip(), ""
+        if not isinstance(item, dict):
+            return "", ""
+        concept = item.get("concept")
+        text = concept.strip() if isinstance(concept, str) else ""
+        return text, item.get("unique_identifier")
 
     def _technique_embed_text(self, named_move: str, steps: str, ideas: str) -> str:
         return " ".join(part for part in (named_move, steps, ideas) if part)
@@ -829,6 +986,7 @@ class ExtractedIndex:
         kind: str,
         array_index: int,
         status: str,
+        unique_identifier: str,
         hops: dict[str, str],
         technique_steps: str,
         main_ideas: str,
@@ -847,8 +1005,8 @@ class ExtractedIndex:
             """
             INSERT OR REPLACE INTO extract (
                 video_file, chapter_title, chapter_start, kind, array_index,
-                status, named_move, ruleset, move_type, start_occupancy,
-                start_position, end_occupancy, end_position,
+                status, unique_identifier, named_move, ruleset, move_type,
+                start_occupancy, start_position, end_occupancy, end_position,
                 named_move_stripped, ruleset_stripped, move_type_stripped,
                 start_occupancy_stripped, start_position_stripped,
                 end_occupancy_stripped, end_position_stripped,
@@ -858,7 +1016,7 @@ class ExtractedIndex:
             ) VALUES (
                 ?, ?, ?, ?, ?,
                 ?, ?, ?, ?, ?,
-                ?, ?, ?,
+                ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?,
                 ?, ?,
@@ -874,6 +1032,7 @@ class ExtractedIndex:
                 kind,
                 array_index,
                 status,
+                unique_identifier,
                 hops["named_move"],
                 hops["ruleset"],
                 hops["move_type"],
@@ -938,6 +1097,7 @@ class ExtractedIndex:
             kind=row["kind"],
             array_index=row["array_index"],
             status=row["status"],
+            unique_identifier=row["unique_identifier"],
             named_move=row["named_move"],
             ruleset=row["ruleset"],
             move_type=row["move_type"],
@@ -995,6 +1155,13 @@ def production_sentence_find_chat(sentence: str) -> dict:
             continue
         return payload
     raise RuntimeError("sentence find chat failed")
+
+
+def canonical_unique_identifier(value) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    return text if UNIQUE_IDENTIFIER_RE.fullmatch(text) else ""
 
 
 def _row_id(row) -> tuple:
