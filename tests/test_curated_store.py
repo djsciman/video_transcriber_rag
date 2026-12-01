@@ -13,7 +13,6 @@ from coach_app.store import (
     OtherRulesetChoice,
     PackedClass,
     SetAside,
-    Showing,
     Topic,
     Unit,
     UnitHistory,
@@ -59,31 +58,50 @@ def test_volume_round_trip():
     assert store.volumes() == (written,)
 
 
-def test_accepted_citation_round_trip():
+def test_curate_points_at_unique_identifier_without_teaching_body():
     store = CuratedStore()
-    written = store.put_citation(
-        Citation(
-            movement="Knee cut",
-            instructor="John Danaher",
-            instructional="Half Guard Passing and Dynamic Pins",
-            volume="Half Guard Passing and Dynamic Pins - Volume 1.mp4",
-            chapter="The knee cut",
-            cleaned_statement="Frame the far hip and cut the knee to mount.",
-            showings=(Showing(timestamp=12.5, playback_link="volume:1@12.5"),),
-        )
+    identifier = "a1b2c3d4-e5f6-4789-abcd-0123456789ab"
+    written = store.curate(
+        identifier,
+        named_move_id="hip-bump",
+        coach_notes="Use this in the first class.",
     )
-    assert written.movement == "Knee cut"
-    assert written.instructor == "John Danaher"
-    assert written.instructional == "Half Guard Passing and Dynamic Pins"
-    assert written.volume == "Half Guard Passing and Dynamic Pins - Volume 1.mp4"
-    assert written.chapter == "The knee cut"
-    assert written.cleaned_statement == (
-        "Frame the far hip and cut the knee to mount."
-    )
-    assert written.showings == (Showing(timestamp=12.5, playback_link="volume:1@12.5"),)
+    assert written.unique_identifier == identifier
+    assert written.named_move_id == "hip-bump"
+    assert written.coach_notes == "Use this in the first class."
+    assert written.movement == ""
+    assert written.cleaned_statement is None
+    assert written.step_bullets == ()
+    assert written.showings == ()
+    assert written.instructor is None
+    assert written.instructional is None
+    assert written.volume is None
+    assert written.chapter is None
     assert written.id
     assert store.citation(written.id) == written
     assert store.citations() == (written,)
+
+
+def test_one_accepted_row_may_be_curated_more_than_once():
+    store = CuratedStore()
+    identifier = "a1b2c3d4-e5f6-4789-abcd-0123456789ab"
+    first = store.curate(identifier, named_move_id="hip-bump")
+    second = store.curate(identifier, named_move_id="system-home")
+    assert first.id != second.id
+    assert first.unique_identifier == identifier
+    assert second.unique_identifier == identifier
+    assert store.citations() == (first, second)
+
+
+def test_curate_rejects_a_non_canonical_unique_identifier():
+    store = CuratedStore()
+    try:
+        store.curate("A1B2C3D4-E5F6-4789-ABCD-0123456789AB")
+    except ValueError as error:
+        assert "unique identifier" in str(error).casefold()
+    else:
+        raise AssertionError("expected a non-canonical unique identifier to fail")
+    assert store.citations() == ()
 
 
 def test_coach_authored_citation_round_trip():
@@ -96,6 +114,7 @@ def test_coach_authored_citation_round_trip():
     )
     assert written.movement == "Hip bump sweep"
     assert written.step_bullets == ("Sit up", "Post the base hand", "Bump and roll")
+    assert written.unique_identifier == ""
     assert written.instructional is None
     assert written.volume is None
     assert written.chapter is None

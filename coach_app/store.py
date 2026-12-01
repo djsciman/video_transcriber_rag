@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -18,6 +19,17 @@ from coach_app.enrichment import (
     occupancy_for,
     unify_seed,
 )
+
+UNIQUE_IDENTIFIER_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
+
+
+def canonical_unique_identifier(value) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    return text if UNIQUE_IDENTIFIER_RE.fullmatch(text) else ""
 
 
 @dataclass(frozen=True)
@@ -48,7 +60,7 @@ class Playback:
 
 @dataclass(frozen=True)
 class Citation:
-    movement: str
+    movement: str = ""
     instructor: str | None = None
     instructional: str | None = None
     volume: str | None = None
@@ -56,7 +68,9 @@ class Citation:
     cleaned_statement: str | None = None
     step_bullets: tuple[str, ...] = ()
     showings: tuple[Showing, ...] = ()
+    unique_identifier: str = ""
     named_move_id: str = ""
+    coach_notes: str = ""
     id: str = ""
 
 
@@ -201,7 +215,43 @@ class CuratedStore:
         return tuple(self._volumes.values())
 
     def put_citation(self, citation: Citation) -> Citation:
+        ident = canonical_unique_identifier(citation.unique_identifier)
+        if citation.unique_identifier.strip() and not ident:
+            raise ValueError("Curated techniques point at a canonical unique identifier")
+        if ident:
+            citation = replace(
+                citation,
+                unique_identifier=ident,
+                movement="",
+                instructor=None,
+                instructional=None,
+                volume=None,
+                chapter=None,
+                cleaned_statement=None,
+                step_bullets=(),
+                showings=(),
+            )
+        else:
+            citation = replace(citation, unique_identifier="")
         return self._put_identified(self._citations, citation)
+
+    def curate(
+        self,
+        unique_identifier: str,
+        *,
+        named_move_id: str = "",
+        coach_notes: str = "",
+    ) -> Citation:
+        ident = canonical_unique_identifier(unique_identifier)
+        if not ident:
+            raise ValueError("Curate needs a canonical unique identifier")
+        return self.put_citation(
+            Citation(
+                unique_identifier=ident,
+                named_move_id=named_move_id,
+                coach_notes=coach_notes,
+            )
+        )
 
     def citation(self, citation_id: str) -> Citation | None:
         return self._citations.get(citation_id)
