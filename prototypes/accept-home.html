@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PROTOTYPE — Accept home</title>
+  <!-- Three variants of the Accept home, switchable via ?variant=, throwaway under prototypes/. Hop browse is locked facet list (issue 109). -->
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffcf6;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #d6d3d1;
+      --ok: #14532d;
+      --ok-soft: #dcfce7;
+      --warn: #9a3412;
+      --warn-soft: #ffedd5;
+      --star: #9f1239;
+      --star-soft: #ffe4e6;
+      --gi: #1e3a8a;
+      --nogi: #5b21b6;
+      --nogi-soft: #ede9fe;
+      --shadow: 0 1px 2px rgba(28,25,23,.06), 0 8px 24px rgba(28,25,23,.06);
+      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+      --green-box: 2px dotted #16a34a;
+      --red-box: 2px dotted #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a55, transparent 60%),
+        radial-gradient(900px 500px at 100% 0%, #bbf7d055, transparent 55%),
+        var(--bg);
+      line-height: 1.45;
+      padding-bottom: 5.5rem;
+    }
+    .banner {
+      background: #7f1d1d;
+      color: #fafaf9;
+      padding: .65rem 1.25rem;
+      font-size: .85rem;
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+      align-items: baseline;
+      border: var(--red-box);
+    }
+    .banner strong { color: #fecaca; }
+    .banner code { font-family: var(--mono); font-size: .8rem; color: #fecaca; }
+    header.page, .question, .state-panel, #app {
+      max-width: 1480px;
+      margin: 1rem auto 0;
+      padding: 0 1.25rem;
+    }
+    header.page h1 {
+      font-family: var(--serif);
+      font-weight: 600;
+      font-size: 1.55rem;
+      margin: 0 0 .35rem;
+    }
+    header.page .meta { color: var(--muted); max-width: 88ch; }
+    .question details, .state-panel {
+      background: var(--paper);
+      border: var(--red-box);
+      border-radius: 10px;
+      padding: .75rem 1rem;
+    }
+    .question { margin-top: .9rem; }
+    .question summary { cursor: pointer; font-weight: 600; }
+    .question p { margin: .55rem 0 0; color: var(--muted); font-size: .92rem; max-width: 90ch; }
+    .state-panel { margin-top: .75rem; font-size: .85rem; }
+    .state-panel h2 {
+      margin: 0 0 .4rem;
+      font-size: .78rem;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .state-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: .4rem .8rem;
+    }
+    .state-grid dt { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; }
+    .state-grid dd { margin: 0; font-weight: 600; }
+    .coach { border: var(--green-box); border-radius: 12px; padding: .7rem; background: var(--paper); box-shadow: var(--shadow); padding-bottom: 4.5rem; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: .25rem;
+      border-radius: 999px;
+      padding: .1rem .5rem;
+      font-size: .7rem;
+      font-weight: 650;
+      letter-spacing: .02em;
+      text-transform: uppercase;
+    }
+    .pill-star { background: var(--star-soft); color: var(--star); }
+    .pill-flag { background: var(--warn-soft); color: var(--warn); }
+    .pill-ok { background: var(--ok-soft); color: var(--ok); }
+    .pill-nogi { background: var(--nogi-soft); color: var(--nogi); }
+    .pill-gi { background: #dbeafe; color: var(--gi); }
+    .pill-kind { background: #e7e5e4; color: #44403c; }
+    button, select, input, textarea {
+      font: inherit;
+      color: var(--ink);
+    }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 8px;
+    }
+    button:hover { border-color: #a8a29e; }
+    button.active {
+      background: #1c1917;
+      color: #fafaf9;
+      border-color: #1c1917;
+    }
+    .btn-accept { background: #14532d; color: #fff; border-color: #14532d; }
+    .btn-ghost { background: transparent; }
+    .muted { color: var(--muted); }
+    .count { font-size: .75rem; color: var(--muted); }
+    .star { color: var(--star); font-weight: 700; }
+
+    .jobbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: .6rem;
+      margin-bottom: .6rem;
+      padding: .35rem .5rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .jobbar h2 { margin: 0; font-size: 1.05rem; font-family: var(--serif); }
+    .jobbar .jobs { display: flex; gap: .35rem; align-items: center; }
+    .jobbar .jobs span { font-size: .78rem; color: var(--muted); }
+
+    .facet { margin-bottom: .7rem; max-height: 11rem; overflow: auto; }
+    .facet h3 { margin: 0 0 .3rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .facet button { display: block; width: 100%; text-align: left; padding: .32rem .5rem; margin: .12rem 0; }
+
+    .find-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .4rem;
+      align-items: center;
+      margin-bottom: .5rem;
+    }
+    .find-row input[type="search"], .find-row input[type="text"] {
+      padding: .35rem .5rem;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      min-width: 12rem;
+      background: #fff;
+    }
+    .find-row select {
+      padding: .32rem .4rem;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    .rows { display: flex; flex-direction: column; gap: .35rem; overflow: auto; }
+    .row {
+      text-align: left;
+      padding: .55rem .65rem;
+      width: 100%;
+    }
+    .row h4 { margin: 0 0 .15rem; font-size: .95rem; }
+    .row .meta { font-size: .78rem; color: var(--muted); }
+    .row.selected { outline: 2px solid #16a34a; }
+
+    .sitting { border: 1px solid var(--line); border-radius: 10px; padding: .7rem; background: #fff; }
+    .sitting h3 { margin: 0 0 .35rem; font-family: var(--serif); }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem .6rem; }
+    .form-grid .wide { grid-column: 1 / -1; }
+    .form-grid label {
+      display: flex;
+      flex-direction: column;
+      gap: .15rem;
+      font-size: .7rem;
+      text-transform: uppercase;
+      letter-spacing: .03em;
+      color: var(--muted);
+    }
+    .form-grid input, .form-grid textarea, .form-grid select {
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--ink);
+      padding: .32rem .4rem;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+    }
+    .form-grid textarea { min-height: 4.8rem; }
+    .form-grid label.dirty input, .form-grid label.dirty textarea, .form-grid label.dirty select {
+      outline: 2px solid #16a34a;
+    }
+    .uid {
+      font-family: var(--mono);
+      font-size: .78rem;
+      background: #f5f5f4;
+      padding: .25rem .4rem;
+      border-radius: 6px;
+    }
+    .speech {
+      margin-top: .55rem;
+      padding: .5rem .6rem;
+      background: #fafaf9;
+      border-left: 3px solid #a8a29e;
+      font-size: .88rem;
+      white-space: pre-wrap;
+    }
+    .playback {
+      margin-top: .45rem;
+      padding: .4rem .65rem;
+      background: #1c1917;
+      color: #fafaf9;
+      border: 0;
+    }
+    .playback-note { font-size: .78rem; color: var(--muted); margin-top: .3rem; }
+    .siblings { display: flex; flex-direction: column; gap: .3rem; margin-top: .4rem; }
+    .sib {
+      text-align: left;
+      padding: .4rem .5rem;
+      width: 100%;
+    }
+    .save-bar { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .7rem; align-items: center; }
+    .empty { padding: .8rem; color: var(--muted); }
+    .next-step {
+      margin-top: .55rem;
+      padding: .5rem .6rem;
+      background: var(--ok-soft);
+      border-radius: 8px;
+    }
+
+    /* A: three-column workspace */
+    .a-home { display: grid; grid-template-columns: 15.5rem minmax(16rem, 22rem) minmax(22rem, 1fr); gap: .7rem; }
+    .a-home .rows { max-height: 28rem; }
+    .a-home .sitting, .a-home .empty { min-height: 12rem; }
+    @media (max-width: 1100px) { .a-home { grid-template-columns: 1fr; } }
+
+    /* B: sitting is the home, queue on the right */
+    .b-home { display: grid; grid-template-columns: 1fr 17rem; grid-template-rows: auto 1fr auto; gap: .6rem; }
+    .b-home .command { grid-column: 1 / -1; }
+    .b-home .queue { grid-column: 2; grid-row: 2 / 4; }
+    .b-home .queue .rows { max-height: 32rem; }
+    .b-sibs { grid-column: 1; }
+    .drawer {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: .4rem;
+      margin-top: .45rem;
+      padding: .5rem;
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+    }
+    @media (max-width: 980px) {
+      .b-home { grid-template-columns: 1fr; }
+      .b-home .queue { grid-column: 1; grid-row: auto; }
+    }
+
+    /* C: find page vs sitting page */
+    .c-find { display: grid; grid-template-columns: 15.5rem 1fr; gap: .7rem; }
+    .c-find .rows { max-height: 32rem; }
+    .c-sitting { display: grid; grid-template-columns: 1fr 16rem; gap: .7rem; }
+    @media (max-width: 900px) {
+      .c-find, .c-sitting { grid-template-columns: 1fr; }
+    }
+
+    .modal-back {
+      position: fixed;
+      inset: 0;
+      background: rgba(28,25,23,.45);
+      z-index: 80;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      overflow: auto;
+      padding: 2rem 1rem 6rem;
+    }
+    .modal {
+      background: var(--paper);
+      border: var(--green-box);
+      border-radius: 12px;
+      max-width: 36rem;
+      width: 100%;
+      padding: 1rem 1.1rem 1.2rem;
+      box-shadow: var(--shadow);
+    }
+    .modal h2 { font-family: var(--serif); margin: 0 0 .35rem; font-size: 1.2rem; }
+    .modal-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1rem; }
+
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 1rem;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      background: #0c0a09;
+      color: #fafaf9;
+      padding: .45rem .6rem;
+      border-radius: 999px;
+      box-shadow: 0 8px 30px rgba(0,0,0,.28);
+      border: var(--red-box);
+      font-size: .85rem;
+    }
+    .switcher button {
+      width: 2rem; height: 2rem; border-radius: 999px;
+      background: #292524; color: #fff; border-color: #44403c;
+    }
+    .switcher .name { min-width: 16rem; text-align: center; }
+    body.modal-open .switcher { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <strong>PROTOTYPE — throwaway, do not merge as product code</strong>
+    <span>Red dotted = prototype chrome. Green dotted = proposed coach Accept home.</span>
+    <code>prototypes/accept-home.html</code>
+    <code>py -3 -m http.server 8767 --bind 127.0.0.1</code>
+  </div>
+
+  <header class="page">
+    <h1>Accept home</h1>
+    <p class="meta">
+      One technique or one concept per sitting. Hop browse is the locked facet list (any-order hops).
+      Volume is a filter. Unique identifier appears after Accept. Playback records the speech-start time and does not open a file.
+      This prototype does not write disk.
+    </p>
+  </header>
+
+  <div class="question">
+    <details open>
+      <summary>Question this prototype answers</summary>
+      <p>
+        How should the Accept home look and behave for one technique or one concept per sitting:
+        hop browse, keyword search, sentence find, unreviewed flags, siblings, cleaned speech, playback,
+        Save, and Save and Accept (optional corpus write-back)?
+      </p>
+      <p>
+        <strong>A Workspace</strong> keeps find and the sitting side by side.
+        <strong>B Sitting queue</strong> makes the current row the home, with a matching queue and a hop drawer.
+        <strong>C Find then sitting</strong> is two pages: a find list, then a dedicated sitting page.
+        Hop browse is facet list in every variant.
+      </p>
+    </details>
+  </div>
+
+  <section class="state-panel" id="state-panel" aria-live="polite"></section>
+  <div id="app"></div>
+  <div id="modal-root"></div>
+
+  <div class="switcher" id="switcher">
+    <button type="button" id="prev-v" aria-label="Previous variant">←</button>
+    <div class="name" id="switcher-name"></div>
+    <button type="button" id="next-v" aria-label="Next variant">→</button>
+  </div>
+
+  <script src="accept-home-data.js"></script>
+  <script>
+(function () {
+  "use strict";
+
+  var ROWS = window.ACCEPT_HOME_ROWS || [];
+
+  var STEPS = [
+    { key: "occupancy", label: "Start occupancy", get: function (r) { return r.start_occupancy; } },
+    { key: "position", label: "Start position", get: function (r) { return r.start_position; } },
+    { key: "moveType", label: "Type of move", get: function (r) { return r.move_type; } },
+    { key: "end", label: "End", get: endKey },
+    { key: "namedMove", label: "Named move", get: function (r) { return r.named_move; } },
+    { key: "instructor", label: "Instructor", get: function (r) { return r.instructor; } }
+  ];
+
+  var VARIANTS = [
+    { id: "A", name: "Workspace" },
+    { id: "B", name: "Sitting queue" },
+    { id: "C", name: "Find then sitting" }
+  ];
+
+  var TECH_FIELDS = [
+    { key: "named_move", label: "Named move", cat: true },
+    { key: "ruleset", label: "Ruleset", cat: true },
+    { key: "move_type", label: "Type of move", cat: true },
+    { key: "start_occupancy", label: "Start occupancy", cat: true },
+    { key: "start_position", label: "Start position", cat: true },
+    { key: "end_occupancy", label: "End occupancy", cat: true },
+    { key: "end_position", label: "End position", cat: true },
+    { key: "main_ideas", label: "Main ideas", wide: true, area: true },
+    { key: "technique_steps", label: "Steps", wide: true, area: true }
+  ];
+  var CONCEPT_FIELDS = [
+    { key: "concept", label: "Concept", wide: true, area: true }
+  ];
+  var HOP_KEYS = ["named_move", "ruleset", "move_type", "start_occupancy", "start_position", "end_occupancy", "end_position"];
+
+  var SEED_CATS = {
+    start_occupancy: ["top", "bottom", "neutral"],
+    end_occupancy: ["top", "bottom", "neutral"],
+    ruleset: ["gi", "no-gi", "both"],
+    move_type: ["takedown", "sweep", "pass", "escape", "submission", "transition", "back-take"],
+    start_position: ["standing", "closed-guard", "butterfly-guard", "half-guard", "leg-drag-position"],
+    end_position: ["mount", "half-guard", "ashigarami", "outside-ashi", "closed-guard"]
+  };
+
+  var state = {
+    variant: "A",
+    hops: emptyHops(),
+    kind: "both",
+    volume: "",
+    unreviewedOnly: false,
+    keyword: "",
+    sentence: "",
+    sentenceParsed: null,
+    selectedId: null,
+    phase: "find",
+    hopDrawer: false,
+    dirty: {},
+    corpus: null,
+    playback: null,
+    lastWrite: null,
+    lastChanged: "opened",
+    nextStep: null,
+    settingsOpen: false
+  };
+
+  function emptyHops() {
+    return { occupancy: null, position: null, moveType: null, end: null, namedMove: null, instructor: null };
+  }
+
+  function hopList(v) {
+    if (v == null || v === "") return [];
+    if (Array.isArray(v)) return v.filter(function (x) { return x != null && x !== ""; });
+    return [v];
+  }
+
+  function hopHas(key) {
+    return hopList(state.hops[key]).length > 0;
+  }
+
+  function anyHop() {
+    return STEPS.some(function (s) { return hopHas(s.key); });
+  }
+
+  function starStrip(s) {
+    return String(s || "").replace(/\*+$/, "");
+  }
+
+  function hasStar(s) {
+    return /\*$/.test(String(s || ""));
+  }
+
+  function endKey(r) {
+    return starStrip(r.end_occupancy) + "|" + starStrip(r.end_position);
+  }
+
+  function pretty(raw) {
+    var core = starStrip(raw);
+    if (!core) return "(empty)";
+    if (/\s/.test(core)) {
+      return core.replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+    }
+    return core.replace(/-/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+  }
+
+  function prettyEnd(key) {
+    var p = String(key || "").split("|");
+    return pretty(p[0] || "") + " · " + pretty(p[1] || "");
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fmtTime(sec) {
+    var n = Math.max(0, Math.floor(Number(sec) || 0));
+    var m = Math.floor(n / 60);
+    var s = n % 60;
+    return m + ":" + String(s).padStart(2, "0");
+  }
+
+  function speechStart(row) {
+    if (row.showings && row.showings[0]) return row.showings[0].start;
+    return row.chapter_start;
+  }
+
+  function rowById(id) {
+    return ROWS.find(function (r) { return r.id === id; });
+  }
+
+  function titleOf(row) {
+    if (!row) return "";
+    return row.kind === "concept" ? row.concept : row.named_move;
+  }
+
+  function hopMatch(row, hops) {
+    if (row.kind !== "technique") return false;
+    return STEPS.every(function (step) {
+      var wanted = hopList(hops[step.key]);
+      if (!wanted.length) return true;
+      var value = step.key === "end" ? endKey(row) : starStrip(step.get(row));
+      return wanted.some(function (w) { return starStrip(w) === value || w === (step.key === "end" ? endKey(row) : step.get(row)); });
+    });
+  }
+
+  function keywordHit(row, q) {
+    var text = q.trim().toLowerCase();
+    if (!text) return true;
+    var hay = [
+      row.named_move, row.instructor, row.instructional, row.chapter_title,
+      row.technique_steps, row.main_ideas, row.concept, row.volume
+    ].join(" ").toLowerCase();
+    return text.split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0; });
+  }
+
+  function parseSentence(sentence) {
+    var s = sentence.trim();
+    if (!s) return null;
+    var hops = emptyHops();
+    var keywords = [];
+    if (/marcelo/i.test(s)) hops.instructor = "Marcelo Garcia";
+    if (/danaher/i.test(s)) hops.instructor = "John Danaher";
+    if (/butterfly/i.test(s)) hops.position = "butterfly-guard";
+    if (/closed guard|closed-guard/i.test(s)) hops.position = "closed-guard";
+    if (/standing|posted leg/i.test(s)) hops.position = "standing";
+    if (/sweep|hip bump|hip sweep/i.test(s)) hops.moveType = "sweep";
+    if (/transition|ashi|two-on-one|2 on 1/i.test(s)) hops.moveType = "transition";
+    if (/bottom/i.test(s)) hops.occupancy = "bottom";
+    if (/neutral|standing/i.test(s) && !hops.occupancy) hops.occupancy = "neutral";
+    if (/reshoot/i.test(s)) keywords.push("reshoot");
+    if (/posted arm|posted a hand/i.test(s)) keywords.push("posted");
+    if (/underhook/i.test(s)) keywords.push("underhook");
+    Object.keys(hops).forEach(function (k) { if (!hops[k]) hops[k] = null; });
+    return { hops: hops, keywords: keywords, find_string: s };
+  }
+
+  function sentenceRank(row, parsed) {
+    if (!parsed) return 0;
+    var score = 0;
+    if (row.kind === "technique" && hopMatch(row, parsed.hops)) score += 3;
+    parsed.keywords.forEach(function (w) {
+      if (keywordHit(row, w)) score += 2;
+    });
+    parsed.find_string.toLowerCase().split(/\s+/).forEach(function (w) {
+      if (w.length > 3 && keywordHit(row, w)) score += 0.4;
+    });
+    return score;
+  }
+
+  function matching() {
+    var kind = state.kind;
+    var hopsOn = anyHop();
+    var parsed = state.sentenceParsed;
+    var rows = ROWS.filter(function (r) {
+      if (kind === "techniques" && r.kind !== "technique") return false;
+      if (kind === "concepts" && r.kind !== "concept") return false;
+      if (state.unreviewedOnly && r.status !== "unreviewed") return false;
+      if (state.volume && r.volume !== state.volume) return false;
+      if (hopsOn && kind !== "concepts") {
+        if (r.kind !== "technique") return false;
+        if (!hopMatch(r, state.hops)) return false;
+      }
+      if (state.keyword && !keywordHit(r, state.keyword)) return false;
+      return true;
+    });
+    if (parsed) {
+      rows = rows.slice().sort(function (a, b) {
+        return sentenceRank(b, parsed) - sentenceRank(a, parsed);
+      });
+    }
+    return rows;
+  }
+
+  function siblings(row) {
+    if (!row) return [];
+    return ROWS.filter(function (r) {
+      return r.id !== row.id &&
+        r.instructional === row.instructional &&
+        r.volume === row.volume &&
+        r.chapter_title === row.chapter_title &&
+        r.chapter_start === row.chapter_start;
+    });
+  }
+
+  function volumes() {
+    var seen = [];
+    ROWS.forEach(function (r) {
+      if (seen.indexOf(r.volume) < 0) seen.push(r.volume);
+    });
+    return seen;
+  }
+
+  function facetOptions(step, hops) {
+    var probe = Object.assign({}, hops, {});
+    probe[step.key] = null;
+    var counts = {};
+    ROWS.forEach(function (r) {
+      if (r.kind !== "technique") return;
+      if (!hopMatch(r, probe)) return;
+      if (state.kind === "concepts") return;
+      if (state.unreviewedOnly && r.status !== "unreviewed") return;
+      if (state.volume && r.volume !== state.volume) return;
+      if (state.keyword && !keywordHit(r, state.keyword)) return;
+      var value = step.key === "end" ? endKey(r) : starStrip(step.get(r));
+      if (!counts[value]) counts[value] = { n: 0, starred: false, raw: step.get(r) };
+      counts[value].n += 1;
+      if (step.key === "end") {
+        if (hasStar(r.end_occupancy) || hasStar(r.end_position)) counts[value].starred = true;
+      } else if (hasStar(step.get(r))) counts[value].starred = true;
+    });
+    return Object.keys(counts).sort().map(function (value) {
+      var c = counts[value];
+      var label = (step.key === "end" ? prettyEnd(value) : pretty(value)) +
+        (c.starred ? ' <span class="pill pill-star">*</span>' : "");
+      return { value: value, n: c.n, label: label };
+    });
+  }
+
+  function setHop(key, val, orAdd) {
+    var cur = hopList(state.hops[key]);
+    if (!val) {
+      state.hops[key] = null;
+    } else if (orAdd) {
+      var i = cur.indexOf(val);
+      if (i >= 0) cur.splice(i, 1);
+      else cur.push(val);
+      state.hops[key] = cur.length ? cur : null;
+    } else if (cur.length === 1 && cur[0] === val) {
+      state.hops[key] = null;
+    } else {
+      state.hops[key] = [val];
+    }
+    state.lastChanged = "hop " + key;
+    state.nextStep = null;
+    render();
+  }
+
+  function mintId() {
+    var hex = "0123456789abcdef";
+    function n(len) {
+      var s = "";
+      for (var i = 0; i < len; i++) s += hex[Math.floor(Math.random() * 16)];
+      return s;
+    }
+    return n(8) + "-" + n(4) + "-" + n(4) + "-" + n(4) + "-" + n(12);
+  }
+
+  function runSentence() {
+    state.sentenceParsed = parseSentence(state.sentence);
+    state.lastChanged = state.sentenceParsed ? "sentence find" : "cleared sentence";
+    state.nextStep = null;
+    render();
+  }
+
+  function openSitting(id, how) {
+    var row = rowById(id);
+    if (!row) return;
+    state.selectedId = id;
+    state.dirty = {};
+    state.phase = "sitting";
+    state.nextStep = null;
+    state.lastChanged = (how || "open sitting") + " " + titleOf(row).slice(0, 40);
+    render();
+  }
+
+  function play(row) {
+    var t = speechStart(row);
+    state.playback = {
+      id: row.id,
+      volume: row.volume,
+      seconds: t,
+      label: fmtTime(t),
+      chapter: row.chapter_title
+    };
+    state.lastChanged = "playback " + fmtTime(t);
+    render();
+  }
+
+  function fieldsFor(row) {
+    return row.kind === "concept" ? CONCEPT_FIELDS : TECH_FIELDS;
+  }
+
+  function catOptions(key) {
+    var seen = {};
+    (SEED_CATS[key] || []).forEach(function (v) { seen[v] = 1; });
+    ROWS.forEach(function (r) {
+      if (r[key]) seen[starStrip(r[key])] = 1;
+    });
+    return Object.keys(seen).filter(Boolean).sort();
+  }
+
+  function applyWrite(corpusToo) {
+    var row = rowById(state.selectedId);
+    if (!row || !state.corpus) return;
+    var pending = state.corpus.pending || {};
+    Object.keys(pending).forEach(function (key) { row[key] = pending[key]; });
+    if (state.corpus.acceptAfter) {
+      if (row.kind === "technique") {
+        HOP_KEYS.forEach(function (k) { row[k] = starStrip(row[k]); });
+      }
+      row.status = "reviewed";
+      if (!row.unique_identifier) row.unique_identifier = mintId();
+    }
+    state.lastWrite = {
+      id: row.id,
+      accept: state.corpus.acceptAfter,
+      corpus: corpusToo,
+      fields: Object.keys(pending)
+    };
+    state.lastChanged = (state.corpus.acceptAfter ? "Save and Accept" : "Save") +
+      " · " + (corpusToo ? "index+corpus" : "index") +
+      " · " + (Object.keys(pending).length ? Object.keys(pending).join(", ") : "no field edits");
+    state.dirty = {};
+    state.corpus = null;
+    state.nextStep = { id: row.id, accept: state.lastWrite.accept };
+    document.body.classList.remove("modal-open");
+    render();
+  }
+
+  function collectPending(root) {
+    var pending = {};
+    Object.keys(state.dirty).forEach(function (key) {
+      var extra = root.querySelector('[data-extra="' + key + '"]');
+      var main = root.querySelector('[data-field="' + key + '"]');
+      if (extra && extra.value.trim()) pending[key] = extra.value;
+      else if (main) pending[key] = main.value;
+    });
+    return pending;
+  }
+
+  function requestSave(acceptAfter, root) {
+    state.corpus = {
+      pending: collectPending(root),
+      acceptAfter: acceptAfter
+    };
+    document.body.classList.add("modal-open");
+    render();
+  }
+
+  function jobbarHtml() {
+    return (
+      '<div class="jobbar">' +
+        '<div class="jobs">' +
+          "<h2>Accept</h2>" +
+          '<span>Curate</span><span>Build a unit</span>' +
+        "</div>" +
+        '<button type="button" data-settings="1">Settings</button>' +
+      "</div>"
+    );
+  }
+
+  function settingsHtml() {
+    if (!state.settingsOpen) return "";
+    return (
+      '<p class="muted">Video root, transcript folder, and extracted-index path. This prototype does not persist them.</p>'
+    );
+  }
+
+  function flagsHtml(row) {
+    var bits = ['<span class="pill pill-kind">' + row.kind + "</span>"];
+    if (row.status === "unreviewed") bits.push('<span class="pill pill-flag">unreviewed</span>');
+    else bits.push('<span class="pill pill-ok">reviewed</span>');
+    if (row.kind === "technique") {
+      bits.push('<span class="pill ' + (row.ruleset === "gi" ? "pill-gi" : "pill-nogi") + '">' + esc(row.ruleset) + "</span>");
+    }
+    return bits.join(" ");
+  }
+
+  function rowCard(row, selected) {
+    return (
+      '<button type="button" class="row' + (selected ? " selected" : "") + '" data-open="' + row.id + '">' +
+        "<h4>" + esc(titleOf(row) || "(untitled)") + " " + (row.kind === "technique" ? starMark(row.named_move) : "") + "</h4>" +
+        '<div>' + flagsHtml(row) + "</div>" +
+        '<div class="meta">' + esc(row.instructor) + " · " + esc(row.chapter_title) + "</div>" +
+      "</button>"
+    );
+  }
+
+  function starMark(s) {
+    return hasStar(s) ? '<span class="star">*</span>' : "";
+  }
+
+  function facetsHtml() {
+    return STEPS.map(function (step) {
+      var opts = facetOptions(step, state.hops);
+      var chosen = hopList(state.hops[step.key]).map(starStrip);
+      var items = opts.map(function (o) {
+        var on = chosen.indexOf(o.value) >= 0;
+        return '<button type="button" class="' + (on ? "active" : "") + '" data-hop="' + step.key + '" data-val="' + encodeURIComponent(o.value) + '">' +
+          o.label + ' <span class="count">' + o.n + "</span></button>";
+      }).join("") || '<div class="empty">No values.</div>';
+      return '<div class="facet"><h3>' + step.label + "</h3>" + items + "</div>";
+    }).join("") + '<button type="button" data-reset-hops="1">Clear hops</button>';
+  }
+
+  function findControlsHtml(opts) {
+    opts = opts || {};
+    var volOpts = '<option value="">All volumes</option>' + volumes().map(function (v) {
+      return '<option value="' + esc(v) + '"' + (state.volume === v ? " selected" : "") + ">" + esc(v) + "</option>";
+    }).join("");
+    return (
+      '<div class="find-row">' +
+        '<input type="search" id="kw" placeholder="Keyword search" value="' + esc(state.keyword) + '" />' +
+        '<input type="text" id="sent" placeholder="Sentence find" value="' + esc(state.sentence) + '" />' +
+        '<button type="button" data-sentence="1">Find</button>' +
+        '<select id="kind">' +
+          '<option value="both"' + (state.kind === "both" ? " selected" : "") + ">Techniques and concepts</option>" +
+          '<option value="techniques"' + (state.kind === "techniques" ? " selected" : "") + ">Techniques</option>" +
+          '<option value="concepts"' + (state.kind === "concepts" ? " selected" : "") + ">Concepts</option>" +
+        "</select>" +
+        '<select id="volume">' + volOpts + "</select>" +
+        '<label class="muted"><input type="checkbox" id="unrev"' + (state.unreviewedOnly ? " checked" : "") + " /> Unreviewed only</label>" +
+        (opts.drawerToggle ? '<button type="button" data-drawer="1"' + (state.hopDrawer ? ' class="active"' : "") + ">Hop browse</button>" : "") +
+      "</div>"
+    );
+  }
+
+  function sittingFormHtml(row) {
+    if (!row) return '<div class="sitting empty">Open one technique or one concept to sit with it.</div>';
+    var fields = fieldsFor(row).map(function (f) {
+      var val = row[f.key] || "";
+      var dirty = state.dirty[f.key] ? " dirty" : "";
+      var control;
+      if (f.area) {
+        control = '<textarea data-field="' + f.key + '">' + esc(val) + "</textarea>";
+      } else if (f.cat) {
+        var opts = catOptions(f.key);
+        if (val && opts.indexOf(val) < 0 && opts.indexOf(starStrip(val)) < 0) opts = [val].concat(opts);
+        var options = '<option value="">(choose)</option>' + opts.map(function (o) {
+          var sel = o === val || o === starStrip(val) ? " selected" : "";
+          return '<option value="' + esc(o) + '"' + sel + ">" + esc(o) + "</option>";
+        }).join("");
+        control = '<select data-field="' + f.key + '">' + options + "</select>" +
+          '<input type="text" data-extra="' + f.key + '" placeholder="Or type another value" />';
+      } else {
+        control = '<input type="text" data-field="' + f.key + '" value="' + esc(val) + '" />';
+      }
+      return '<label class="' + (f.wide ? "wide" : "") + dirty + '">' + f.label + control + "</label>";
+    }).join("");
+    var uid = row.unique_identifier
+      ? '<p>Unique identifier <span class="uid">' + esc(row.unique_identifier) + "</span></p>"
+      : '<p class="muted">Unique identifier is minted on Accept.</p>';
+    var t = speechStart(row);
+    var played = state.playback && state.playback.id === row.id;
+    var note = played
+      ? '<p class="playback-note">Would open <code>' + esc(row.volume) + "</code> at " + fmtTime(t) + ". This prototype does not open the file.</p>"
+      : '<p class="playback-note">Playback time is the first showing speech start. A missing file still keeps the row.</p>';
+    var next = "";
+    if (state.nextStep && state.nextStep.id === row.id) {
+      next =
+        '<div class="next-step">' +
+          "<strong>Saved.</strong> Next-step guidance, not a gate. " +
+          '<button type="button" data-curate="' + row.id + '">Curate this row</button> ' +
+          '<button type="button" class="btn-ghost" data-dismiss-next>Stay on Accept</button>' +
+        "</div>";
+    }
+    return (
+      '<div class="sitting" data-sitting-root="1">' +
+        "<h3>" + esc(titleOf(row) || "(untitled)") + "</h3>" +
+        "<div>" + flagsHtml(row) + "</div>" +
+        '<p class="meta">' + esc(row.instructor) + " · " + esc(row.instructional) + "<br>" +
+        esc(row.chapter_title) + " · " + esc(row.volume) + "</p>" +
+        uid +
+        '<div class="form-grid">' + fields + "</div>" +
+        '<button type="button" class="playback" data-play="' + row.id + '">Playback ' + fmtTime(t) + "</button>" +
+        note +
+        '<div class="speech"><strong>Cleaned speech</strong><br>' + esc(row.cleaned_speech) + "</div>" +
+        '<div class="save-bar">' +
+          '<button type="button" data-save="0">Save</button>' +
+          '<button type="button" class="btn-accept" data-save="1">Save and Accept</button>' +
+        "</div>" +
+        next +
+      "</div>"
+    );
+  }
+
+  function siblingsHtml(row, heading) {
+    var sibs = siblings(row);
+    if (!row) return "";
+    var items = sibs.map(function (s) {
+      return (
+        '<button type="button" class="sib" data-open="' + s.id + '">' +
+          flagsHtml(s) + " " + esc(titleOf(s) || "(untitled)") +
+        "</button>"
+      );
+    }).join("") || '<div class="muted">No siblings in this chapter.</div>';
+    return "<h3 class=\"muted\">" + (heading || "Siblings") + "</h3><div class=\"siblings\">" + items + "</div>";
+  }
+
+  function corpusModalHtml() {
+    if (!state.corpus) return "";
+    var row = rowById(state.selectedId);
+    var slot = row && row.kind === "concept" ? "concepts[array_index]" : "techniques[array_index]";
+    return (
+      '<div class="modal-back"><div class="modal">' +
+        "<h2>Update corpus JSON as well?</h2>" +
+        '<p class="muted">No writes the extracted index only. Yes writes the index and the matching <code>' + slot +
+        "</code> object in the volume JSON. This prototype records the choice; it does not touch disk.</p>" +
+        '<div class="modal-actions">' +
+          '<button type="button" data-corpus="yes">Yes, index and corpus</button>' +
+          '<button type="button" data-corpus="no">No, index only</button>' +
+          '<button type="button" data-corpus-cancel>Back to sitting</button>' +
+        "</div></div></div>"
+    );
+  }
+
+  function renderA() {
+    var rows = matching();
+    var open = rowById(state.selectedId);
+    var list = rows.map(function (r) { return rowCard(r, r.id === state.selectedId); }).join("");
+    return (
+      '<div class="coach">' +
+        jobbarHtml() + settingsHtml() +
+        '<div class="a-home">' +
+          "<div><h3 class=\"muted\">Hop browse</h3>" + facetsHtml() + "</div>" +
+          "<div>" + findControlsHtml() +
+            '<p class="count">' + rows.length + " matching · unreviewed flagged</p>" +
+            '<div class="rows">' + (list || '<div class="empty">No rows.</div>') + "</div></div>" +
+          "<div>" + sittingFormHtml(open) + siblingsHtml(open) + "</div>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
+  function renderB() {
+    var rows = matching();
+    var open = rowById(state.selectedId) || rows[0];
+    if (open && state.selectedId !== open.id) state.selectedId = open.id;
+    var list = rows.map(function (r) { return rowCard(r, open && r.id === open.id); }).join("");
+    var drawer = state.hopDrawer
+      ? '<div class="drawer">' + facetsHtml() + "</div>"
+      : "";
+    return (
+      '<div class="coach">' +
+        jobbarHtml() + settingsHtml() +
+        '<div class="b-home">' +
+          '<div class="command">' + findControlsHtml({ drawerToggle: true }) + drawer + "</div>" +
+          "<div>" + sittingFormHtml(open) + "</div>" +
+          '<div class="queue"><h3 class="muted">Queue · ' + rows.length + "</h3>" +
+            '<div class="rows">' + (list || '<div class="empty">No rows.</div>') + "</div></div>" +
+          '<div class="b-sibs">' + siblingsHtml(open, "Siblings of this sitting") + "</div>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
+  function renderC() {
+    if (state.phase === "sitting" && state.selectedId) {
+      var open = rowById(state.selectedId);
+      return (
+        '<div class="coach">' +
+          jobbarHtml() + settingsHtml() +
+          '<p><button type="button" data-back-find="1">← Back to find</button> <span class="muted">Filters stay put.</span></p>' +
+          '<div class="c-sitting">' +
+            "<div>" + sittingFormHtml(open) + "</div>" +
+            "<div>" + siblingsHtml(open) + "</div>" +
+          "</div>" +
+        "</div>"
+      );
+    }
+    var rows = matching();
+    var list = rows.map(function (r) { return rowCard(r, false); }).join("");
+    return (
+      '<div class="coach">' +
+        jobbarHtml() + settingsHtml() +
+        findControlsHtml() +
+        '<div class="c-find">' +
+          "<div><h3 class=\"muted\">Hop browse</h3>" + facetsHtml() + "</div>" +
+          "<div><p class=\"count\">" + rows.length + " matching. Open one row to sit with it.</p>" +
+            '<div class="rows">' + (list || '<div class="empty">No rows.</div>') + "</div></div>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
+  function renderState() {
+    var hops = STEPS.map(function (s) {
+      var list = hopList(state.hops[s.key]);
+      var shown = !list.length ? "—" : list.map(function (v) {
+        return s.key === "end" ? prettyEnd(v) : pretty(v);
+      }).join(" · ");
+      return "<div><dt>" + s.label + "</dt><dd>" + shown + "</dd></div>";
+    }).join("");
+    var row = rowById(state.selectedId);
+    var parsed = state.sentenceParsed;
+    document.getElementById("state-panel").innerHTML =
+      "<h2>Accept home state</h2><dl class=\"state-grid\">" + hops +
+      "<div><dt>Kind</dt><dd>" + state.kind + "</dd></div>" +
+      "<div><dt>Volume</dt><dd>" + (state.volume ? state.volume.split(" - ").slice(-1)[0] : "all") + "</dd></div>" +
+      "<div><dt>Unreviewed only</dt><dd>" + (state.unreviewedOnly ? "yes" : "no") + "</dd></div>" +
+      "<div><dt>Keyword</dt><dd>" + (state.keyword || "—") + "</dd></div>" +
+      "<div><dt>Sentence</dt><dd>" + (parsed ? esc(parsed.find_string) : "—") + "</dd></div>" +
+      "<div><dt>Matching</dt><dd>" + matching().length + " of " + ROWS.length + "</dd></div>" +
+      "<div><dt>Sitting</dt><dd>" + (row ? row.kind + " · " + titleOf(row).slice(0, 32) : "—") + "</dd></div>" +
+      "<div><dt>Unique identifier</dt><dd>" + (row && row.unique_identifier ? row.unique_identifier : "—") + "</dd></div>" +
+      "<div><dt>Playback</dt><dd>" + (state.playback ? state.playback.label + " · " + state.playback.chapter : "—") + "</dd></div>" +
+      "<div><dt>Last write</dt><dd>" + (state.lastWrite
+        ? (state.lastWrite.accept ? "Save and Accept" : "Save") +
+          " · " + (state.lastWrite.corpus ? "index+corpus" : "index")
+        : "—") + "</dd></div>" +
+      "<div><dt>Last change</dt><dd>" + esc(state.lastChanged) + "</dd></div>" +
+      "</dl>";
+  }
+
+  function bindFind(root) {
+    var kw = root.querySelector("#kw");
+    if (kw) {
+      kw.addEventListener("input", function () {
+        state.keyword = kw.value;
+        state.lastChanged = "keyword";
+        renderKeepFocus("kw", kw.selectionStart);
+      });
+    }
+    var sent = root.querySelector("#sent");
+    if (sent) {
+      sent.addEventListener("input", function () { state.sentence = sent.value; });
+      sent.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); runSentence(); }
+      });
+    }
+    var kind = root.querySelector("#kind");
+    if (kind) kind.addEventListener("change", function () {
+      state.kind = kind.value;
+      state.lastChanged = "kind " + kind.value;
+      render();
+    });
+    var volume = root.querySelector("#volume");
+    if (volume) volume.addEventListener("change", function () {
+      state.volume = volume.value;
+      state.lastChanged = "volume filter";
+      render();
+    });
+    var unrev = root.querySelector("#unrev");
+    if (unrev) unrev.addEventListener("change", function () {
+      state.unreviewedOnly = unrev.checked;
+      state.lastChanged = "unreviewed only " + unrev.checked;
+      render();
+    });
+  }
+
+  function bindSitting(root) {
+    var box = root.querySelector("[data-sitting-root]");
+    if (!box) return;
+    box.querySelectorAll("[data-field]").forEach(function (el) {
+      el.addEventListener("input", function () { state.dirty[el.getAttribute("data-field")] = true; el.closest("label").classList.add("dirty"); });
+      el.addEventListener("change", function () { state.dirty[el.getAttribute("data-field")] = true; el.closest("label").classList.add("dirty"); });
+    });
+    box.querySelectorAll("[data-extra]").forEach(function (el) {
+      el.addEventListener("input", function () { state.dirty[el.getAttribute("data-extra")] = true; el.closest("label").classList.add("dirty"); });
+    });
+    box.querySelectorAll("[data-save]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        requestSave(btn.getAttribute("data-save") === "1", box);
+      });
+    });
+  }
+
+  function bind(root) {
+    bindFind(root);
+    bindSitting(root);
+    root.querySelectorAll("[data-hop]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        var raw = btn.getAttribute("data-val");
+        var val = raw ? decodeURIComponent(raw) : null;
+        setHop(btn.getAttribute("data-hop"), val, e.ctrlKey || e.metaKey);
+      });
+    });
+    root.querySelectorAll("[data-reset-hops]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.hops = emptyHops();
+        state.lastChanged = "cleared hops";
+        render();
+      });
+    });
+    root.querySelectorAll("[data-open]").forEach(function (btn) {
+      btn.addEventListener("click", function () { openSitting(btn.getAttribute("data-open"), "open"); });
+    });
+    root.querySelectorAll("[data-play]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = rowById(btn.getAttribute("data-play"));
+        if (row) play(row);
+      });
+    });
+    root.querySelectorAll("[data-sentence]").forEach(function (btn) {
+      btn.addEventListener("click", runSentence);
+    });
+    root.querySelectorAll("[data-drawer]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.hopDrawer = !state.hopDrawer;
+        state.lastChanged = "hop drawer " + state.hopDrawer;
+        render();
+      });
+    });
+    root.querySelectorAll("[data-back-find]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.phase = "find";
+        state.lastChanged = "back to find";
+        render();
+      });
+    });
+    root.querySelectorAll("[data-settings]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.settingsOpen = !state.settingsOpen;
+        state.lastChanged = "settings";
+        render();
+      });
+    });
+    root.querySelectorAll("[data-curate]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.lastChanged = "next-step Curate (guidance only; Named moves is out of this home)";
+        state.nextStep = null;
+        render();
+      });
+    });
+    root.querySelectorAll("[data-dismiss-next]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.nextStep = null;
+        state.lastChanged = "stay on Accept";
+        render();
+      });
+    });
+  }
+
+  function bindModal(root) {
+    root.querySelectorAll("[data-corpus]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        applyWrite(btn.getAttribute("data-corpus") === "yes");
+      });
+    });
+    root.querySelectorAll("[data-corpus-cancel]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.corpus = null;
+        document.body.classList.remove("modal-open");
+        render();
+      });
+    });
+  }
+
+  function renderKeepFocus(id, pos) {
+    render();
+    var el = document.getElementById(id);
+    if (el) {
+      el.focus();
+      if (typeof pos === "number") {
+        try { el.setSelectionRange(pos, pos); } catch (e) {}
+      }
+    }
+  }
+
+  function currentVariantIndex() {
+    return VARIANTS.findIndex(function (v) { return v.id === state.variant; });
+  }
+
+  function writeUrl() {
+    var url = new URL(location.href);
+    url.searchParams.set("variant", state.variant);
+    if (state.selectedId) url.searchParams.set("row", state.selectedId);
+    else url.searchParams.delete("row");
+    if (state.variant === "C") url.searchParams.set("phase", state.phase);
+    else url.searchParams.delete("phase");
+    history.replaceState(null, "", url);
+  }
+
+  function cycle(dir) {
+    var i = currentVariantIndex();
+    var next = VARIANTS[(i + dir + VARIANTS.length) % VARIANTS.length];
+    state.variant = next.id;
+    if (next.id !== "C") state.phase = "sitting";
+    state.lastChanged = "variant " + next.id;
+    render();
+  }
+
+  function render() {
+    renderState();
+    var html = state.variant === "B" ? renderB() : state.variant === "C" ? renderC() : renderA();
+    var app = document.getElementById("app");
+    app.innerHTML = html;
+    bind(app);
+    var modal = document.getElementById("modal-root");
+    modal.innerHTML = corpusModalHtml();
+    bindModal(modal);
+    var v = VARIANTS[currentVariantIndex()];
+    document.getElementById("switcher-name").textContent = v.id + " (" + v.name + ")";
+    writeUrl();
+  }
+
+  function init() {
+    var url = new URL(location.href);
+    var q = (url.searchParams.get("variant") || "A").toUpperCase();
+    if (!VARIANTS.some(function (v) { return v.id === q; })) q = "A";
+    state.variant = q;
+    var rowId = url.searchParams.get("row");
+    if (rowId && rowById(rowId)) state.selectedId = rowId;
+    var phase = url.searchParams.get("phase");
+    if (phase === "find" || phase === "sitting") state.phase = phase;
+    if (q === "B" && !state.selectedId && matching()[0]) state.selectedId = matching()[0].id;
+    document.getElementById("prev-v").addEventListener("click", function () { cycle(-1); });
+    document.getElementById("next-v").addEventListener("click", function () { cycle(1); });
+    document.addEventListener("keydown", function (e) {
+      var t = e.target;
+      var typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+      if (typing || state.corpus) return;
+      if (e.key === "ArrowLeft") cycle(-1);
+      if (e.key === "ArrowRight") cycle(1);
+    });
+    render();
+  }
+
+  init();
+})();
+  </script>
+</body>
+</html>
