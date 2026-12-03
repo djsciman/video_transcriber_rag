@@ -226,6 +226,22 @@
       border: 0;
     }
     .playback-note { font-size: .78rem; color: var(--muted); margin-top: .3rem; }
+    .player {
+      display: block;
+      width: 100%;
+      max-height: 18rem;
+      margin-top: .5rem;
+      background: #111;
+      border-radius: 8px;
+    }
+    .settings-form {
+      display: grid;
+      gap: .35rem;
+      margin: .4rem 0 .7rem;
+      max-width: 40rem;
+    }
+    .settings-form label { font-size: .78rem; color: var(--muted); }
+    .settings-form input { padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 8px; }
     .siblings { display: flex; flex-direction: column; gap: .3rem; margin-top: .4rem; }
     .sib {
       text-align: left;
@@ -434,7 +450,7 @@
     <strong>PROTOTYPE — throwaway, do not merge as product code</strong>
     <span>Red dotted = prototype chrome. Green dotted = proposed coach Accept home.</span>
     <code>prototypes/accept-home.html</code>
-    <code>py -3 -m http.server 8767 --bind 127.0.0.1</code>
+    <code>py -3 prototypes/accept-home-serve.py</code>
   </div>
 
   <header class="page">
@@ -543,7 +559,16 @@
     lastWrite: null,
     lastChanged: "opened",
     nextStep: null,
-    settingsOpen: false
+    settingsOpen: false,
+    videoRoot: "W:\\BJJ Instructional Videos Jellyfin",
+    transcriptFolder: "",
+    indexPath: ""
+  };
+
+  var FOLDERS = {
+    "Butterfly by Marcelo Garcia - S01E01 - Volume 1.mp4": "Butterfly by Marcelo Garcia/Season 01",
+    "Leg Locks by John Danaher - S01E01 - Leg Locks - Enter the System.mp4": "Danaher - ETS Leglocks/Season 01",
+    "Closed Guard - Go Further Faster by John Danaher - S01E05 - Hip Sweep.mp4": "Danaher - GFF Closed Guard/Season 01"
   };
 
   function emptyHops() {
@@ -935,23 +960,100 @@
       main_ideas: "",
       concept: "",
       showings: row.showings && row.showings.length ? [{ start: row.showings[0].start, end: row.showings[0].end }] : [{ start: row.chapter_start, end: row.chapter_start }],
-      cleaned_speech: row.cleaned_speech || ""
+      cleaned_speech: row.cleaned_speech || "",
+      transcript_folder: transcriptFolder(row),
+      video_file: videoFile(row)
     };
     ROWS.push(neu);
     openSitting(neu.id, "add " + kind + " sibling");
   }
 
+  function videoFile(row) {
+    return row.video_file || row.volume || "";
+  }
+
+  function transcriptFolder(row) {
+    if (row.transcript_folder) return row.transcript_folder;
+    return FOLDERS[videoFile(row)] || "";
+  }
+
   function play(row) {
     var t = speechStart(row);
+    var folder = transcriptFolder(row);
+    var file = videoFile(row);
+    var url = "/proto/video?folder=" + encodeURIComponent(folder) + "&file=" + encodeURIComponent(file);
     state.playback = {
       id: row.id,
       volume: row.volume,
+      folder: folder,
+      file: file,
       seconds: t,
       label: fmtTime(t),
-      chapter: row.chapter_title
+      chapter: row.chapter_title,
+      available: true,
+      url: url,
+      waiting: true,
+      missing: false
     };
     state.lastChanged = "playback " + fmtTime(t);
     render();
+    var q = "folder=" + encodeURIComponent(folder) + "&file=" + encodeURIComponent(file);
+    fetch("/proto/playback-info?" + q).then(function (res) {
+      if (!res.ok) throw new Error("no proto");
+      return res.json();
+    }).then(function (info) {
+      if (!state.playback || state.playback.id !== row.id) return;
+      if (info.available) {
+        state.playback.available = true;
+        state.playback.url = info.url || state.playback.url;
+        state.playback.waiting = false;
+        state.playback.missing = false;
+        state.lastChanged = "playback loaded " + fmtTime(t);
+        renderState();
+        var note = document.querySelector(".playback-note");
+        if (note) {
+          note.textContent = "Playing in this sitting at " + fmtTime(t) + " · " + row.volume;
+        }
+        restorePlayer();
+        return;
+      }
+      state.playback.available = false;
+      state.playback.url = "";
+      state.playback.waiting = false;
+      state.playback.missing = true;
+      state.lastChanged = "playback missing file";
+      render();
+    }).catch(function () {
+      if (!state.playback || state.playback.id !== row.id) return;
+      state.playback.waiting = false;
+      state.playback.available = false;
+      state.playback.missing = true;
+      state.lastChanged = "playback needs accept-home-serve.py";
+      render();
+    });
+  }
+
+  function restorePlayer() {
+    var v = document.getElementById("player");
+    var p = state.playback;
+    var row = rowById(state.selectedId);
+    if (!v || !p || !row || p.id !== row.id || p.missing || !p.url) return;
+    if (v.getAttribute("data-src") === p.url && !v.error) {
+      try { if (Math.abs(v.currentTime - p.seconds) > 1.5) v.currentTime = p.seconds; } catch (err) {}
+      return;
+    }
+    v.setAttribute("data-src", p.url);
+    v.src = p.url;
+    function seek() {
+      try { v.currentTime = p.seconds; } catch (err) {}
+    }
+    v.addEventListener("loadedmetadata", function onMeta() {
+      v.removeEventListener("loadedmetadata", onMeta);
+      seek();
+    });
+    seek();
+    var go = v.play();
+    if (go && go.catch) go.catch(function () {});
   }
 
   function fieldsFor(row) {
@@ -1033,7 +1135,13 @@
   function settingsHtml() {
     if (!state.settingsOpen) return "";
     return (
-      '<p class="muted">Video root, transcript folder, and extracted-index path. This prototype does not persist them.</p>'
+      '<form class="settings-form" data-settings-form="1">' +
+        '<label>Video root <input name="video_root" value="' + esc(state.videoRoot) + '" /></label>' +
+        '<label>Transcript folder <input name="transcript_folder" value="' + esc(state.transcriptFolder) + '" /></label>' +
+        '<label>Extracted-index path <input name="index_path" value="' + esc(state.indexPath) + '" /></label>' +
+        '<button type="submit">Save settings</button>' +
+        '<p class="muted">Playback resolves <code>video_root / volume-folder / video_file</code> at open time. A missing file still keeps the row.</p>' +
+      "</form>"
     );
   }
 
@@ -1302,9 +1410,19 @@
       : '<p class="muted">Unique identifier is minted on Accept.</p>';
     var t = speechStart(row);
     var played = state.playback && state.playback.id === row.id;
-    var note = played
-      ? '<p class="playback-note">Would open <code>' + esc(row.volume) + "</code> at " + fmtTime(t) + ". This prototype does not open the file.</p>"
-      : '<p class="playback-note">Playback time is the first showing speech start. A missing file still keeps the row.</p>';
+    var note;
+    if (played && state.playback.waiting) {
+      note = '<p class="playback-note">Loading <code>' + esc(row.volume) + "</code> at " + fmtTime(t) + "…</p>";
+    } else if (played && state.playback.available) {
+      note = '<p class="playback-note">Playing in this sitting at ' + fmtTime(t) + " · <code>" + esc(row.volume) + "</code></p>";
+    } else if (played && state.playback.missing) {
+      note = '<p class="playback-note">No file at the video root for <code>' + esc(row.volume) + "</code> at " + fmtTime(t) + ". The row stays.</p>";
+    } else {
+      note = '<p class="playback-note">Playback loads the volume in this sitting at the first showing speech start.</p>';
+    }
+    var player = played
+      ? '<video class="player" id="player" controls playsinline preload="metadata"></video>'
+      : "";
     var next = "";
     if (state.nextStep && state.nextStep.id === row.id) {
       next =
@@ -1327,6 +1445,7 @@
           : "") +
         '<button type="button" class="playback" data-play="' + row.id + '">Playback ' + fmtTime(t) + "</button>" +
         note +
+        player +
         '<div class="speech"><strong>Cleaned speech</strong><br>' + esc(row.cleaned_speech) + "</div>" +
         '<div class="save-bar">' +
           '<button type="button" data-save="0">Save</button>' +
@@ -1627,6 +1746,29 @@
         render();
       });
     });
+    root.querySelectorAll("[data-settings-form]").forEach(function (form) {
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var fd = new FormData(form);
+        state.videoRoot = String(fd.get("video_root") || "").trim();
+        state.transcriptFolder = String(fd.get("transcript_folder") || "").trim();
+        state.indexPath = String(fd.get("index_path") || "").trim();
+        fetch("/proto/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ video_root: state.videoRoot })
+        }).then(function (res) { return res.json(); }).then(function (info) {
+          if (info.video_root) state.videoRoot = info.video_root;
+          state.lastChanged = "saved settings";
+          var row = state.playback ? rowById(state.playback.id) : null;
+          if (row) play(row);
+          else render();
+        }).catch(function () {
+          state.lastChanged = "settings saved locally; serve.py not running";
+          render();
+        });
+      });
+    });
     root.querySelectorAll("[data-curate]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         state.lastChanged = "next-step Curate (guidance only; Named moves is out of this home)";
@@ -1747,6 +1889,7 @@
     var app = document.getElementById("app");
     app.innerHTML = html;
     bind(app);
+    restorePlayer();
     var modal = document.getElementById("modal-root");
     modal.innerHTML = corpusModalHtml();
     bindModal(modal);
@@ -1777,6 +1920,16 @@
       if (e.key === "ArrowRight") cycle(1);
     });
     render();
+    fetch("/proto/settings").then(function (res) {
+      if (!res.ok) throw new Error("no proto");
+      return res.json();
+    }).then(function (info) {
+      if (info.video_root && info.video_root !== state.videoRoot) {
+        state.videoRoot = info.video_root;
+        if (state.settingsOpen) render();
+        else renderState();
+      }
+    }).catch(function () {});
   }
 
   init();
