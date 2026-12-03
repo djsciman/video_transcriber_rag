@@ -5,16 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PROTOTYPE — Visual tokens for dense productivity</title>
   <!--
-    Three token sets for the locked dense-productivity three-job shell,
+    Six token sets for the locked dense-productivity three-job shell,
     switchable via ?variant= and the floating bar.
-    Layout is a stand-in so the coach can judge palette, type, density, and spacing.
+    Layout is a stand-in so the coach can judge palette, type, density, spacing, and (on A) quiet motion.
     Accept home, host pick, and component inventory stay on other tickets.
-    Motion stays in fog. Duplex print packet stays as specified (screen tokens only).
+    Duplex print packet stays as specified (screen tokens only).
   -->
   <style>
     :root {
       --green-box: 2px dotted #16a34a;
       --red-box: 2px dotted #dc2626;
+      --motion: 0ms;
+      --motion-shift: 0ms;
+      --ease: linear;
+      --label: inherit;
     }
 
     html[data-variant="A"] {
@@ -53,6 +57,10 @@
       --control-h: 28px;
       --rail-w: 13.5rem;
       --measure: 0.02em;
+      --label: var(--font);
+      --motion: 140ms;
+      --motion-shift: 420ms;
+      --ease: cubic-bezier(0.2, 0, 0, 1);
     }
 
     html[data-variant="B"] {
@@ -91,6 +99,10 @@
       --control-h: 24px;
       --rail-w: 12.25rem;
       --measure: 0;
+      --label: var(--font);
+      --motion: 0ms;
+      --motion-shift: 0ms;
+      --ease: linear;
     }
 
     html[data-variant="C"] {
@@ -129,6 +141,136 @@
       --control-h: 32px;
       --rail-w: 14.5rem;
       --measure: -0.01em;
+      --label: var(--font);
+      --motion: 0ms;
+      --motion-shift: 0ms;
+      --ease: linear;
+    }
+
+    html[data-variant="D"] {
+      --name: "Night shift";
+      --bg: #16181d;
+      --surface: #22252c;
+      --surface-2: #2c3038;
+      --ink: #f4f4f5;
+      --ink-2: #c5cad3;
+      --line: #3d424c;
+      --control-line: #8b919c;
+      --accent: #4f46e5;
+      --accent-ink: #ffffff;
+      --accent-soft: #312e81;
+      --ok: #86efac;
+      --ok-soft: #14532d;
+      --warn: #fdba74;
+      --warn-soft: #7c2d12;
+      --gi: #bfdbfe;
+      --gi-soft: #1e3a8a;
+      --nogi: #e9d5ff;
+      --nogi-soft: #6b21a8;
+      --rail: #0f1115;
+      --rail-ink: #e4e4e7;
+      --rail-muted: #a1a1aa;
+      --shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+      --font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+      --size: 14px;
+      --leading: 1.4;
+      --space-1: 0.2rem;
+      --space-2: 0.4rem;
+      --space-3: 0.65rem;
+      --space-4: 1rem;
+      --radius: 5px;
+      --control-h: 28px;
+      --rail-w: 13.5rem;
+      --measure: 0.01em;
+      --label: var(--font);
+      --motion: 0ms;
+      --motion-shift: 0ms;
+      --ease: linear;
+    }
+
+    html[data-variant="E"] {
+      --name: "Light chrome";
+      --bg: #f7f8fa;
+      --surface: #ffffff;
+      --surface-2: #eef1f4;
+      --ink: #1e293b;
+      --ink-2: #475569;
+      --line: #d8dee6;
+      --control-line: #64748b;
+      --accent: #9f1239;
+      --accent-ink: #ffffff;
+      --accent-soft: #ffe4e6;
+      --ok: #14532d;
+      --ok-soft: #dcfce7;
+      --warn: #9a3412;
+      --warn-soft: #ffedd5;
+      --gi: #1e3a8a;
+      --gi-soft: #dbeafe;
+      --nogi: #6b21a8;
+      --nogi-soft: #ede9fe;
+      --rail: #e8edf2;
+      --rail-ink: #0f172a;
+      --rail-muted: #475569;
+      --shadow: 0 1px 0 rgba(15, 23, 42, 0.06);
+      --font: "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+      --size: 14px;
+      --leading: 1.42;
+      --space-1: 0.22rem;
+      --space-2: 0.45rem;
+      --space-3: 0.7rem;
+      --space-4: 1.05rem;
+      --radius: 10px;
+      --control-h: 30px;
+      --rail-w: 13.75rem;
+      --measure: 0;
+      --label: var(--font);
+      --motion: 0ms;
+      --motion-shift: 0ms;
+      --ease: linear;
+    }
+
+    html[data-variant="F"] {
+      --name: "Tabular steel";
+      --bg: #eceff2;
+      --surface: #ffffff;
+      --surface-2: #e4e9ee;
+      --ink: #17202a;
+      --ink-2: #3d4a57;
+      --line: #c5cdd5;
+      --control-line: #5c6b7a;
+      --accent: #1f3a4d;
+      --accent-ink: #ffffff;
+      --accent-soft: #d9e4ec;
+      --ok: #14532d;
+      --ok-soft: #dcfce7;
+      --warn: #9a3412;
+      --warn-soft: #ffedd5;
+      --gi: #1e3a8a;
+      --gi-soft: #dbeafe;
+      --nogi: #6b21a8;
+      --nogi-soft: #ede9fe;
+      --rail: #1f3a4d;
+      --rail-ink: #e8eef2;
+      --rail-muted: #9db0be;
+      --shadow: none;
+      --font: "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+      --size: 13px;
+      --leading: 1.32;
+      --space-1: 0.1rem;
+      --space-2: 0.26rem;
+      --space-3: 0.42rem;
+      --space-4: 0.7rem;
+      --radius: 0px;
+      --control-h: 24px;
+      --rail-w: 12rem;
+      --measure: 0;
+      --label: var(--mono);
+      --motion: 0ms;
+      --motion-shift: 0ms;
+      --ease: linear;
     }
 
     * { box-sizing: border-box; }
@@ -145,6 +287,15 @@
     :focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
+    }
+    button, .rail a, tr, input, select, textarea, .tabs button, .pill, .node {
+      transition:
+        background-color var(--motion) var(--ease),
+        color var(--motion) var(--ease),
+        border-color var(--motion) var(--ease),
+        box-shadow var(--motion) var(--ease),
+        filter var(--motion) var(--ease),
+        opacity var(--motion) var(--ease);
     }
 
     .banner, .question, .state-panel, .print-note {
@@ -296,6 +447,9 @@
       box-shadow: var(--shadow);
       padding: var(--space-3);
     }
+    .card h2, .pane h2, th, label, .pill {
+      font-family: var(--label);
+    }
     .card h2, .pane h2 {
       margin: 0 0 var(--space-2);
       font-size: 0.72rem;
@@ -425,10 +579,29 @@
       color: #fff;
       border-color: #44403c;
     }
-    .switcher .name { min-width: 16.5rem; text-align: center; }
+    .switcher .name { min-width: 20rem; text-align: center; }
 
     .job { display: none; }
-    .job.on { display: block; }
+    .job.on { display: block; animation: job-in var(--motion) var(--ease); }
+    @keyframes job-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .busy {
+      height: 2px;
+      background: var(--surface-2);
+      overflow: hidden;
+      margin: 0 0 var(--space-2);
+    }
+    .busy .bar {
+      height: 2px;
+      width: 0;
+      background: var(--accent);
+    }
+    html[data-variant="A"] .busy .bar {
+      animation: load var(--motion-shift) var(--ease) forwards;
+    }
+    @keyframes load { to { width: 100%; } }
 
     @media (max-width: 900px) {
       .shell { grid-template-columns: 1fr; }
@@ -443,6 +616,7 @@
       @page { margin: 0.5in; }
     }
     @media (prefers-reduced-motion: reduce) {
+      html { --motion: 0ms; --motion-shift: 0ms; }
       * { transition: none !important; animation: none !important; }
     }
   </style>
@@ -460,8 +634,9 @@
       <p>
         What token set (palette, type, density, spacing) should the dense-productivity three-job shell use?
         Review locked the issue-87 productivity candidate. Navy/ice-blue on the issue-90 throwaways is prototype skin only.
-        Spec-70 cream/serif paper-ink is historical. Motion stays in fog. Host pick and component inventory are out of scope.
-        Flip A / B / C; steal bits if you want. This file does not lock Accept home layout.
+        Spec-70 cream/serif paper-ink is historical. Host pick and component inventory are out of scope.
+        Variant A adds quiet color/opacity motion (honors prefers-reduced-motion). B–F stay instant.
+        Flip A–F; steal bits if you want. This file does not lock Accept home layout.
       </p>
     </details>
   </div>
@@ -538,6 +713,7 @@
               </div>
               <div class="card">
                 <h2>This technique</h2>
+                <div class="busy" id="accept-busy" hidden><div class="bar"></div></div>
                 <p style="margin:0 0 var(--space-2)"><strong>Sit-up bump from closed guard</strong></p>
                 <p class="muted">Marcelo Butterfly · S01E01 · 0:42</p>
                 <label for="named">Named move</label>
@@ -627,7 +803,10 @@
       var VARIANTS = [
         { id: "A", name: "Cool dense" },
         { id: "B", name: "High-contrast charcoal" },
-        { id: "C", name: "Warm workstation" }
+        { id: "C", name: "Warm workstation" },
+        { id: "D", name: "Night shift" },
+        { id: "E", name: "Light chrome" },
+        { id: "F", name: "Tabular steel" }
       ];
       var KEYS = [
         ["name", "--name"],
@@ -640,7 +819,8 @@
         ["leading", "--leading"],
         ["space-3", "--space-3"],
         ["radius", "--radius"],
-        ["control-h", "--control-h"]
+        ["control-h", "--control-h"],
+        ["motion", "--motion"]
       ];
       var SWATCH = ["--ink", "--bg", "--surface", "--accent", "--accent-soft", "--warn-soft", "--ok-soft", "--rail"];
 
@@ -714,8 +894,35 @@
           document.getElementById("inner-job").textContent = "Accept this technique";
         }
       });
+      function motionOn() {
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+        var raw = getComputedStyle(document.documentElement).getPropertyValue("--motion").trim();
+        return raw && raw !== "0ms" && raw !== "0s";
+      }
       document.getElementById("save-accept").addEventListener("click", function () {
-        document.getElementById("next-step").textContent = "Accepted. Next: Curate this row";
+        var busy = document.getElementById("accept-busy");
+        var status = document.getElementById("next-step");
+        busy.hidden = false;
+        status.textContent = "Writing Accept…";
+        var wait = motionOn() ? 420 : 0;
+        window.setTimeout(function () {
+          busy.hidden = true;
+          status.textContent = "Accepted. Next: Curate this row";
+          if (motionOn() && status.animate) {
+            status.animate(
+              [{ opacity: 0.35 }, { opacity: 1 }],
+              { duration: 180, easing: "ease-out" }
+            );
+          }
+        }, wait);
+      });
+      document.querySelector("#job-accept tbody").addEventListener("click", function (e) {
+        var tr = e.target.closest("tr");
+        if (!tr) return;
+        document.querySelectorAll("#job-accept tbody tr").forEach(function (row) {
+          if (row === tr) row.setAttribute("aria-selected", "true");
+          else row.removeAttribute("aria-selected");
+        });
       });
       document.getElementById("save-only").addEventListener("click", function () {
         document.getElementById("next-step").textContent = "Saved, still unreviewed";
