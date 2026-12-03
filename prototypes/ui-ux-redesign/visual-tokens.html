@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-variant="B">
+<html lang="en" data-variant="D">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +19,8 @@
       --motion-shift: 0ms;
       --ease: linear;
       --label: inherit;
-      --label-ink: var(--ink-2);
+      --label-ink: var(--ink);
+      --inner-ink: var(--accent);
     }
 
     html[data-variant="A"] {
@@ -59,6 +60,8 @@
       --rail-w: 13.5rem;
       --measure: 0.02em;
       --label: var(--font);
+      --label-ink: #12141a;
+      --inner-ink: #3730a3;
       --motion: 140ms;
       --motion-shift: 420ms;
       --ease: cubic-bezier(0.2, 0, 0, 1);
@@ -102,6 +105,7 @@
       --rail-w: 12.25rem;
       --measure: 0;
       --label: var(--font);
+      --inner-ink: #0f3d38;
       --motion: 0ms;
       --motion-shift: 0ms;
       --ease: linear;
@@ -144,6 +148,8 @@
       --rail-w: 14.5rem;
       --measure: -0.01em;
       --label: var(--font);
+      --label-ink: #1a1916;
+      --inner-ink: #0f5c4c;
       --motion: 0ms;
       --motion-shift: 0ms;
       --ease: linear;
@@ -155,7 +161,9 @@
       --surface: #22252c;
       --surface-2: #2c3038;
       --ink: #f4f4f5;
-      --ink-2: #c5cad3;
+      --ink-2: #d4d8e0;
+      --label-ink: #f4f4f5;
+      --inner-ink: #e0e7ff;
       --line: #3d424c;
       --control-line: #8b919c;
       --accent: #4f46e5;
@@ -228,6 +236,8 @@
       --rail-w: 13.75rem;
       --measure: 0;
       --label: var(--font);
+      --label-ink: #1e293b;
+      --inner-ink: #9f1239;
       --motion: 0ms;
       --motion-shift: 0ms;
       --ease: linear;
@@ -270,6 +280,8 @@
       --rail-w: 12rem;
       --measure: 0;
       --label: var(--mono);
+      --label-ink: #17202a;
+      --inner-ink: #1f3a4d;
       --motion: 0ms;
       --motion-shift: 0ms;
       --ease: linear;
@@ -435,7 +447,7 @@
     .pill-nogi { background: var(--nogi-soft); color: var(--nogi); }
     .pill-unrev { background: var(--warn-soft); color: var(--warn); }
     .pill-ok { background: var(--ok-soft); color: var(--ok); }
-    .pill-inner { background: var(--accent-soft); color: var(--accent); }
+    .pill-inner { background: var(--accent-soft); color: var(--inner-ink); }
 
     .split {
       display: grid;
@@ -496,6 +508,10 @@
       background: var(--surface);
       color: var(--ink);
     }
+    input::placeholder, textarea::placeholder {
+      color: var(--ink-2);
+      opacity: 1;
+    }
     textarea { min-height: 5.5rem; }
     .row {
       display: flex;
@@ -527,7 +543,7 @@
       border-bottom: 2px solid transparent;
       border-radius: 0;
       background: transparent;
-      color: var(--ink-2);
+      color: var(--label-ink);
       min-height: var(--control-h);
     }
     .tabs button[aria-selected="true"] {
@@ -638,7 +654,7 @@
         Review locked the issue-87 productivity candidate. Navy/ice-blue on the issue-90 throwaways is prototype skin only.
         Spec-70 cream/serif paper-ink is historical. Host pick and component inventory are out of scope.
         Variant A adds quiet color/opacity motion (honors prefers-reduced-motion). B–F stay instant.
-        Locked pick: B High-contrast charcoal. Flip A–F to compare. This file does not lock Accept home layout.
+        Locked pick: D Night shift. Flip A–F to compare. This file does not lock Accept home layout.
       </p>
     </details>
   </div>
@@ -652,7 +668,7 @@
   <aside class="print-note">
     <h2>Locked pick</h2>
     <p style="margin:0 0 0.45rem;font-size:0.88rem;max-width:80ch">
-      B High-contrast charcoal. Section titles, table headers, and field labels use ink <code>#0b0c0c</code> on surface, mint selection, and page ground (19.6:1 / 17.4:1 / 18.1:1). Helper text uses <code>#222220</code> (15.9:1 on white). Rail labels are <code>#f8fafc</code> on <code>#0b0c0c</code>. Pills keep 4.5:1+ on their chip grounds.
+      D Night shift. Section titles, table headers, field labels, and tabs use ink <code>#f4f4f5</code> on surface <code>#22252c</code> (14.0:1), page ground (16.2:1), hover <code>#2c3038</code> (12.0:1), and selected row <code>#312e81</code> (10.4:1). Helper text uses <code>#d4d8e0</code>. Inner-job chip uses <code>#e0e7ff</code> on <code>#312e81</code> (9.3:1). Rail labels are <code>#e4e4e7</code> on <code>#0f1115</code>. Status pills stay at 4.5:1 or higher on their chip grounds.
     </p>
   </aside>
   <aside class="print-note">
@@ -802,7 +818,7 @@
 
   <div class="switcher" id="switcher">
     <button type="button" id="prev-v" aria-label="Previous variant">←</button>
-    <div class="name" id="switcher-name">B (High-contrast charcoal)</div>
+    <div class="name" id="switcher-name">D (Night shift)</div>
     <button type="button" id="next-v" aria-label="Next variant">→</button>
   </div>
 
@@ -829,14 +845,15 @@
         ["radius", "--radius"],
         ["control-h", "--control-h"],
         ["label-ink", "--label-ink"],
+        ["inner-ink", "--inner-ink"],
         ["motion", "--motion"]
       ];
       var SWATCH = ["--ink", "--bg", "--surface", "--accent", "--accent-soft", "--warn-soft", "--ok-soft", "--rail"];
 
       function currentId() {
-        var v = new URLSearchParams(location.search).get("variant") || "B";
+        var v = new URLSearchParams(location.search).get("variant") || "D";
         v = v.toUpperCase();
-        return VARIANTS.some(function (x) { return x.id === v; }) ? v : "A";
+        return VARIANTS.some(function (x) { return x.id === v; }) ? v : "D";
       }
       function meta(id) {
         return VARIANTS.filter(function (x) { return x.id === id; })[0];
