@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-variant="A">
+<html lang="en" data-variant="B">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,6 +19,7 @@
       --motion-shift: 0ms;
       --ease: linear;
       --label: inherit;
+      --label-ink: var(--ink-2);
     }
 
     html[data-variant="A"] {
@@ -69,7 +70,8 @@
       --surface: #ffffff;
       --surface-2: #ecece8;
       --ink: #0b0c0c;
-      --ink-2: #3d3d3a;
+      --ink-2: #222220;
+      --label-ink: #0b0c0c;
       --line: #c8c8c0;
       --control-line: #5c6370;
       --accent: #0f3d38;
@@ -455,7 +457,7 @@
       font-size: 0.72rem;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: var(--ink-2);
+      color: var(--label-ink);
       font-weight: 650;
     }
     table { width: 100%; border-collapse: collapse; }
@@ -466,7 +468,7 @@
       vertical-align: middle;
     }
     th {
-      color: var(--ink-2);
+      color: var(--label-ink);
       font-weight: 650;
       font-size: 0.72rem;
       text-transform: uppercase;
@@ -483,7 +485,7 @@
       min-height: var(--control-h);
     }
 
-    label { display: block; font-size: 0.78rem; margin: var(--space-2) 0 var(--space-1); color: var(--ink-2); }
+    label { display: block; font-size: 0.78rem; margin: var(--space-2) 0 var(--space-1); color: var(--label-ink); }
     input, select, textarea {
       font: inherit;
       width: 100%;
@@ -636,7 +638,7 @@
         Review locked the issue-87 productivity candidate. Navy/ice-blue on the issue-90 throwaways is prototype skin only.
         Spec-70 cream/serif paper-ink is historical. Host pick and component inventory are out of scope.
         Variant A adds quiet color/opacity motion (honors prefers-reduced-motion). B–F stay instant.
-        Flip A–F; steal bits if you want. This file does not lock Accept home layout.
+        Locked pick: B High-contrast charcoal. Flip A–F to compare. This file does not lock Accept home layout.
       </p>
     </details>
   </div>
@@ -647,6 +649,12 @@
     <div class="swatches" id="swatches"></div>
   </section>
 
+  <aside class="print-note">
+    <h2>Locked pick</h2>
+    <p style="margin:0 0 0.45rem;font-size:0.88rem;max-width:80ch">
+      B High-contrast charcoal. Section titles, table headers, and field labels use ink <code>#0b0c0c</code> on surface, mint selection, and page ground (19.6:1 / 17.4:1 / 18.1:1). Helper text uses <code>#222220</code> (15.9:1 on white). Rail labels are <code>#f8fafc</code> on <code>#0b0c0c</code>. Pills keep 4.5:1+ on their chip grounds.
+    </p>
+  </aside>
   <aside class="print-note">
     <h2>Print</h2>
     <p style="margin:0;font-size:0.88rem;max-width:80ch">
@@ -794,7 +802,7 @@
 
   <div class="switcher" id="switcher">
     <button type="button" id="prev-v" aria-label="Previous variant">←</button>
-    <div class="name" id="switcher-name">A (Cool dense)</div>
+    <div class="name" id="switcher-name">B (High-contrast charcoal)</div>
     <button type="button" id="next-v" aria-label="Next variant">→</button>
   </div>
 
@@ -820,12 +828,13 @@
         ["space-3", "--space-3"],
         ["radius", "--radius"],
         ["control-h", "--control-h"],
+        ["label-ink", "--label-ink"],
         ["motion", "--motion"]
       ];
       var SWATCH = ["--ink", "--bg", "--surface", "--accent", "--accent-soft", "--warn-soft", "--ok-soft", "--rail"];
 
       function currentId() {
-        var v = new URLSearchParams(location.search).get("variant") || "A";
+        var v = new URLSearchParams(location.search).get("variant") || "B";
         v = v.toUpperCase();
         return VARIANTS.some(function (x) { return x.id === v; }) ? v : "A";
       }
