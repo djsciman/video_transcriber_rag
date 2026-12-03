@@ -247,24 +247,66 @@
     .a-home .sitting, .a-home .empty { min-height: 12rem; }
     @media (max-width: 1100px) { .a-home { grid-template-columns: 1fr; } }
 
-    /* B: sitting is the home, queue on the right */
-    .b-home { display: grid; grid-template-columns: 1fr 17rem; grid-template-rows: auto 1fr auto; gap: .6rem; }
+    /* B: look → queue on the left → sitting */
+    .b-home { display: grid; grid-template-columns: 19rem minmax(0, 1fr); gap: .7rem; }
     .b-home .command { grid-column: 1 / -1; }
-    .b-home .queue { grid-column: 2; grid-row: 2 / 4; }
-    .b-home .queue .rows { max-height: 32rem; }
-    .b-sibs { grid-column: 1; }
+    .b-home .queue { grid-column: 1; }
+    .b-home .queue .rows { max-height: 34rem; }
+    .b-home .sitting-stack { grid-column: 2; min-width: 0; }
+    .find-well { display: flex; flex-direction: column; gap: .4rem; }
+    .look { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+    .look input {
+      flex: 1;
+      min-width: 14rem;
+      padding: .45rem .65rem;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+    }
+    .modes { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .modes button { border: 0; border-radius: 0; padding: .35rem .7rem; }
+    .hop-chips { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+    .chip-x { padding: .15rem .55rem; border-radius: 999px; font-size: .85rem; }
+    .queue-tools { display: flex; flex-wrap: wrap; gap: .3rem; margin: .15rem 0 .4rem; align-items: center; }
+    .queue-tools button { padding: .2rem .45rem; font-size: .8rem; }
     .drawer {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: .4rem;
-      margin-top: .45rem;
+      margin-top: .35rem;
       padding: .5rem;
       border: 1px dashed var(--line);
       border-radius: 8px;
     }
+    .sib-head { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .55rem; }
+    .sib-head h3 { margin: 0; }
+    .help { position: relative; display: inline-flex; }
+    .help-btn {
+      width: 1.35rem; height: 1.35rem; border-radius: 999px;
+      padding: 0; font-size: .75rem; font-weight: 700;
+    }
+    .help .bubble {
+      display: none;
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + .4rem);
+      width: 22rem;
+      max-width: 70vw;
+      background: #1c1917;
+      color: #fafaf9;
+      padding: .55rem .7rem;
+      border-radius: 8px;
+      font-size: .82rem;
+      font-weight: 400;
+      text-transform: none;
+      letter-spacing: 0;
+      z-index: 8;
+      box-shadow: var(--shadow);
+    }
+    .help:hover .bubble, .help:focus-within .bubble { display: block; }
+    .step-note { display: block; margin: .35rem 0 0; font-size: .8rem; color: var(--muted); text-transform: none; letter-spacing: 0; }
     @media (max-width: 980px) {
       .b-home { grid-template-columns: 1fr; }
-      .b-home .queue { grid-column: 1; grid-row: auto; }
     }
 
     /* C: find page vs sitting page */
@@ -335,7 +377,7 @@
     <h1>Accept home</h1>
     <p class="meta">
       One technique or one concept per sitting. Hop browse is the locked facet list (any-order hops).
-      Volume is a filter. Unique identifier appears after Accept. Playback records the speech-start time and does not open a file.
+      Siblings share instructional, volume, and chapter. Packed steps on an unreviewed technique are broken into lines for the sitting; Accept writes that correction.
       This prototype does not write disk.
     </p>
   </header>
@@ -349,10 +391,9 @@
         Save, and Save and Accept (optional corpus write-back)?
       </p>
       <p>
-        <strong>A Workspace</strong> keeps find and the sitting side by side.
-        <strong>B Sitting queue</strong> makes the current row the home, with a matching queue and a hop drawer.
+        <strong>A Workspace</strong> is the crowded three-column first pass.
+        <strong>B Sitting queue</strong> is the remix: Look for, then a left queue, then the sitting.
         <strong>C Find then sitting</strong> is two pages: a find list, then a dedicated sitting page.
-        Hop browse is facet list in every variant.
       </p>
     </details>
   </div>
@@ -388,6 +429,7 @@
     { id: "B", name: "Sitting queue" },
     { id: "C", name: "Find then sitting" }
   ];
+  var SIBLING_DEF = "Siblings are the other techniques and concepts from the same instructional, volume, and chapter.";
 
   var TECH_FIELDS = [
     { key: "named_move", label: "Named move", cat: true },
@@ -415,11 +457,12 @@
   };
 
   var state = {
-    variant: "A",
+    variant: "B",
     hops: emptyHops(),
     kind: "both",
     volume: "",
     unreviewedOnly: false,
+    findMode: "words",
     keyword: "",
     sentence: "",
     sentenceParsed: null,
@@ -427,6 +470,8 @@
     phase: "find",
     hopDrawer: false,
     dirty: {},
+    displayOverlay: {},
+    stepFix: false,
     corpus: null,
     playback: null,
     lastWrite: null,
@@ -459,6 +504,25 @@
 
   function hasStar(s) {
     return /\*$/.test(String(s || ""));
+  }
+
+  function formatSteps(text) {
+    var s = String(text || "").trim();
+    if (!s) return s;
+    if (/\n/.test(s)) return s;
+    if (/(?:^|\s)\d+\.\s/.test(s)) {
+      return s.replace(/\s+(?=\d+\.\s)/g, "\n").trim();
+    }
+    var parts = s.split(/(?<=[.!?])\s+/).map(function (p) { return p.trim(); }).filter(Boolean);
+    if (parts.length <= 1) return s;
+    return parts.map(function (p, i) { return (i + 1) + ". " + p; }).join("\n");
+  }
+
+  function sameChapter(a, b) {
+    return a.instructional === b.instructional &&
+      a.volume === b.volume &&
+      a.chapter_title === b.chapter_title &&
+      a.chapter_start === b.chapter_start;
   }
 
   function endKey(r) {
@@ -588,13 +652,7 @@
 
   function siblings(row) {
     if (!row) return [];
-    return ROWS.filter(function (r) {
-      return r.id !== row.id &&
-        r.instructional === row.instructional &&
-        r.volume === row.volume &&
-        r.chapter_title === row.chapter_title &&
-        r.chapter_start === row.chapter_start;
-    });
+    return ROWS.filter(function (r) { return r.id !== row.id && sameChapter(r, row); });
   }
 
   function volumes() {
@@ -667,15 +725,86 @@
     render();
   }
 
+  function applyFind() {
+    var box = document.getElementById("findq");
+    if (!box) {
+      runSentence();
+      return;
+    }
+    if (state.findMode === "sentence") {
+      state.sentence = box.value;
+      runSentence();
+      return;
+    }
+    state.keyword = box.value;
+    state.sentenceParsed = null;
+    state.lastChanged = state.keyword ? "words" : "cleared words";
+    state.nextStep = null;
+    render();
+  }
+
+  function prepareSitting(row) {
+    state.dirty = {};
+    state.displayOverlay = {};
+    state.stepFix = false;
+    if (!row) return;
+    if (row.kind === "technique" && row.status === "unreviewed") {
+      var orig = String(row.technique_steps || "");
+      var formatted = formatSteps(orig);
+      if (formatted !== orig.trim()) {
+        state.dirty.technique_steps = true;
+        state.displayOverlay.technique_steps = formatted;
+        state.stepFix = true;
+      }
+    }
+  }
+
   function openSitting(id, how) {
     var row = rowById(id);
     if (!row) return;
     state.selectedId = id;
-    state.dirty = {};
     state.phase = "sitting";
     state.nextStep = null;
-    state.lastChanged = (how || "open sitting") + " " + titleOf(row).slice(0, 40);
+    prepareSitting(row);
+    state.lastChanged = (how || "open sitting") + " " + (titleOf(row) || "untitled").slice(0, 40);
     render();
+  }
+
+  function addSibling(kind) {
+    var row = rowById(state.selectedId);
+    if (!row) return;
+    var chapterRows = ROWS.filter(function (r) { return sameChapter(r, row); });
+    var sameKind = chapterRows.filter(function (r) { return r.kind === kind; });
+    var maxIdx = -1;
+    sameKind.forEach(function (r) {
+      if (r.array_index > maxIdx) maxIdx = r.array_index;
+    });
+    var neu = {
+      id: "sib-" + mintId(),
+      kind: kind,
+      status: "unreviewed",
+      unique_identifier: "",
+      instructor: row.instructor,
+      instructional: row.instructional,
+      volume: row.volume,
+      chapter_title: row.chapter_title,
+      chapter_start: row.chapter_start,
+      array_index: maxIdx + 1,
+      named_move: "",
+      ruleset: kind === "technique" ? (row.ruleset || "") : "",
+      move_type: "",
+      start_occupancy: "",
+      start_position: "",
+      end_occupancy: "",
+      end_position: "",
+      technique_steps: "",
+      main_ideas: "",
+      concept: "",
+      showings: row.showings && row.showings.length ? [{ start: row.showings[0].start, end: row.showings[0].end }] : [{ start: row.chapter_start, end: row.chapter_start }],
+      cleaned_speech: row.cleaned_speech || ""
+    };
+    ROWS.push(neu);
+    openSitting(neu.id, "add " + kind + " sibling");
   }
 
   function play(row) {
@@ -724,8 +853,11 @@
     };
     state.lastChanged = (state.corpus.acceptAfter ? "Save and Accept" : "Save") +
       " · " + (corpusToo ? "index+corpus" : "index") +
-      " · " + (Object.keys(pending).length ? Object.keys(pending).join(", ") : "no field edits");
+      " · " + (Object.keys(pending).length ? Object.keys(pending).join(", ") : "no field edits") +
+      (state.corpus.acceptAfter && pending.technique_steps ? " · steps line-break" : "");
     state.dirty = {};
+    state.displayOverlay = {};
+    state.stepFix = false;
     state.corpus = null;
     state.nextStep = { id: row.id, accept: state.lastWrite.accept };
     document.body.classList.remove("modal-open");
@@ -808,11 +940,14 @@
     }).join("") + '<button type="button" data-reset-hops="1">Clear hops</button>';
   }
 
-  function findControlsHtml(opts) {
-    opts = opts || {};
-    var volOpts = '<option value="">All volumes</option>' + volumes().map(function (v) {
+  function volumeOptions() {
+    return '<option value="">All volumes</option>' + volumes().map(function (v) {
       return '<option value="' + esc(v) + '"' + (state.volume === v ? " selected" : "") + ">" + esc(v) + "</option>";
     }).join("");
+  }
+
+  function findControlsHtml(opts) {
+    opts = opts || {};
     return (
       '<div class="find-row">' +
         '<input type="search" id="kw" placeholder="Keyword search" value="' + esc(state.keyword) + '" />' +
@@ -823,9 +958,62 @@
           '<option value="techniques"' + (state.kind === "techniques" ? " selected" : "") + ">Techniques</option>" +
           '<option value="concepts"' + (state.kind === "concepts" ? " selected" : "") + ">Concepts</option>" +
         "</select>" +
-        '<select id="volume">' + volOpts + "</select>" +
+        '<select id="volume">' + volumeOptions() + "</select>" +
         '<label class="muted"><input type="checkbox" id="unrev"' + (state.unreviewedOnly ? " checked" : "") + " /> Unreviewed only</label>" +
         (opts.drawerToggle ? '<button type="button" data-drawer="1"' + (state.hopDrawer ? ' class="active"' : "") + ">Hop browse</button>" : "") +
+      "</div>"
+    );
+  }
+
+  function hopChipsHtml() {
+    var chips = [];
+    STEPS.forEach(function (step) {
+      hopList(state.hops[step.key]).forEach(function (val) {
+        var label = step.key === "end" ? prettyEnd(val) : pretty(val);
+        chips.push(
+          '<button type="button" class="chip-x active" data-chip-off="' + step.key + '" data-val="' + encodeURIComponent(val) + '">' +
+            esc(step.label) + ": " + label + " ×</button>"
+        );
+      });
+    });
+    return (
+      '<div class="hop-chips">' +
+        '<button type="button" data-drawer="1"' + (state.hopDrawer ? ' class="active"' : "") + ">Browse hops</button>" +
+        chips.join("") +
+        (chips.length ? '<button type="button" class="btn-ghost" data-reset-hops="1">Clear hops</button>' : "") +
+      "</div>"
+    );
+  }
+
+  function findWellHtml() {
+    var q = state.findMode === "sentence" ? state.sentence : state.keyword;
+    var ph = state.findMode === "sentence"
+      ? "A sentence, such as Marcelo butterfly sweep from the underhook"
+      : "Words in the named move, steps, concept, instructor…";
+    return (
+      '<div class="find-well">' +
+        '<div class="look">' +
+          '<input type="search" id="findq" placeholder="' + esc(ph) + '" value="' + esc(q) + '" />' +
+          '<div class="modes">' +
+            '<button type="button" data-find-mode="words"' + (state.findMode === "words" ? ' class="active"' : "") + ">Words</button>" +
+            '<button type="button" data-find-mode="sentence"' + (state.findMode === "sentence" ? ' class="active"' : "") + ">Sentence</button>" +
+          "</div>" +
+          '<button type="button" data-sentence="1">Find</button>' +
+        "</div>" +
+        hopChipsHtml() +
+        (state.hopDrawer ? '<div class="drawer">' + facetsHtml() + "</div>" : "") +
+      "</div>"
+    );
+  }
+
+  function queueToolsHtml() {
+    return (
+      '<div class="queue-tools">' +
+        '<button type="button" data-kind="both"' + (state.kind === "both" ? ' class="active"' : "") + ">All</button>" +
+        '<button type="button" data-kind="techniques"' + (state.kind === "techniques" ? ' class="active"' : "") + ">Techniques</button>" +
+        '<button type="button" data-kind="concepts"' + (state.kind === "concepts" ? ' class="active"' : "") + ">Concepts</button>" +
+        '<label class="muted"><input type="checkbox" id="unrev"' + (state.unreviewedOnly ? " checked" : "") + " /> Unreviewed</label>" +
+        '<select id="volume">' + volumeOptions() + "</select>" +
       "</div>"
     );
   }
@@ -833,7 +1021,9 @@
   function sittingFormHtml(row) {
     if (!row) return '<div class="sitting empty">Open one technique or one concept to sit with it.</div>';
     var fields = fieldsFor(row).map(function (f) {
-      var val = row[f.key] || "";
+      var val = (state.displayOverlay && state.displayOverlay[f.key] != null)
+        ? state.displayOverlay[f.key]
+        : (row[f.key] || "");
       var dirty = state.dirty[f.key] ? " dirty" : "";
       var control;
       if (f.area) {
@@ -877,6 +1067,9 @@
         esc(row.chapter_title) + " · " + esc(row.volume) + "</p>" +
         uid +
         '<div class="form-grid">' + fields + "</div>" +
+        (state.stepFix
+          ? '<p class="step-note">Line breaks added for this sitting. Accept writes this correction to the index, and to the corpus if you choose.</p>'
+          : "") +
         '<button type="button" class="playback" data-play="' + row.id + '">Playback ' + fmtTime(t) + "</button>" +
         note +
         '<div class="speech"><strong>Cleaned speech</strong><br>' + esc(row.cleaned_speech) + "</div>" +
@@ -890,27 +1083,43 @@
   }
 
   function siblingsHtml(row, heading) {
-    var sibs = siblings(row);
     if (!row) return "";
+    var sibs = siblings(row);
     var items = sibs.map(function (s) {
       return (
         '<button type="button" class="sib" data-open="' + s.id + '">' +
           flagsHtml(s) + " " + esc(titleOf(s) || "(untitled)") +
         "</button>"
       );
-    }).join("") || '<div class="muted">No siblings in this chapter.</div>';
-    return "<h3 class=\"muted\">" + (heading || "Siblings") + "</h3><div class=\"siblings\">" + items + "</div>";
+    }).join("") || '<div class="muted">No siblings in this chapter yet.</div>';
+    return (
+      '<div class="sib-head">' +
+        '<h3 class="muted">' + (heading || "Siblings") + "</h3>" +
+        '<span class="help">' +
+          '<button type="button" class="help-btn" aria-label="What is a sibling?">?</button>' +
+          '<span class="bubble" role="tooltip">' + esc(SIBLING_DEF) + "</span>" +
+        "</span>" +
+        '<button type="button" data-add-sib="technique">Add technique</button>' +
+        '<button type="button" data-add-sib="concept">Add concept</button>' +
+      "</div>" +
+      '<div class="siblings">' + items + "</div>"
+    );
   }
 
   function corpusModalHtml() {
     if (!state.corpus) return "";
     var row = rowById(state.selectedId);
     var slot = row && row.kind === "concept" ? "concepts[array_index]" : "techniques[array_index]";
+    var stepNote = state.corpus && state.corpus.pending && state.corpus.pending.technique_steps && state.corpus.acceptAfter
+      ? '<p class="muted">Accept will store the line-broken steps on the index' +
+        (row && row.kind === "technique" ? ", and on the corpus object if you choose Yes." : ".") + "</p>"
+      : "";
     return (
       '<div class="modal-back"><div class="modal">' +
         "<h2>Update corpus JSON as well?</h2>" +
         '<p class="muted">No writes the extracted index only. Yes writes the index and the matching <code>' + slot +
         "</code> object in the volume JSON. This prototype records the choice; it does not touch disk.</p>" +
+        stepNote +
         '<div class="modal-actions">' +
           '<button type="button" data-corpus="yes">Yes, index and corpus</button>' +
           '<button type="button" data-corpus="no">No, index only</button>' +
@@ -940,20 +1149,20 @@
   function renderB() {
     var rows = matching();
     var open = rowById(state.selectedId) || rows[0];
-    if (open && state.selectedId !== open.id) state.selectedId = open.id;
+    if (open && state.selectedId !== open.id) {
+      state.selectedId = open.id;
+      prepareSitting(open);
+    }
     var list = rows.map(function (r) { return rowCard(r, open && r.id === open.id); }).join("");
-    var drawer = state.hopDrawer
-      ? '<div class="drawer">' + facetsHtml() + "</div>"
-      : "";
     return (
       '<div class="coach">' +
         jobbarHtml() + settingsHtml() +
         '<div class="b-home">' +
-          '<div class="command">' + findControlsHtml({ drawerToggle: true }) + drawer + "</div>" +
-          "<div>" + sittingFormHtml(open) + "</div>" +
+          '<div class="command">' + findWellHtml() + "</div>" +
           '<div class="queue"><h3 class="muted">Queue · ' + rows.length + "</h3>" +
+            queueToolsHtml() +
             '<div class="rows">' + (list || '<div class="empty">No rows.</div>') + "</div></div>" +
-          '<div class="b-sibs">' + siblingsHtml(open, "Siblings of this sitting") + "</div>" +
+          '<div class="sitting-stack">' + sittingFormHtml(open) + siblingsHtml(open, "Siblings") + "</div>" +
         "</div>" +
       "</div>"
     );
@@ -1026,6 +1235,19 @@
         renderKeepFocus("kw", kw.selectionStart);
       });
     }
+    var findq = root.querySelector("#findq");
+    if (findq) {
+      findq.addEventListener("input", function () {
+        if (state.findMode === "sentence") state.sentence = findq.value;
+        else state.keyword = findq.value;
+      });
+      findq.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          applyFind();
+        }
+      });
+    }
     var sent = root.querySelector("#sent");
     if (sent) {
       sent.addEventListener("input", function () { state.sentence = sent.value; });
@@ -1057,8 +1279,18 @@
     var box = root.querySelector("[data-sitting-root]");
     if (!box) return;
     box.querySelectorAll("[data-field]").forEach(function (el) {
-      el.addEventListener("input", function () { state.dirty[el.getAttribute("data-field")] = true; el.closest("label").classList.add("dirty"); });
-      el.addEventListener("change", function () { state.dirty[el.getAttribute("data-field")] = true; el.closest("label").classList.add("dirty"); });
+      el.addEventListener("input", function () {
+        var key = el.getAttribute("data-field");
+        state.dirty[key] = true;
+        state.displayOverlay[key] = el.value;
+        el.closest("label").classList.add("dirty");
+      });
+      el.addEventListener("change", function () {
+        var key = el.getAttribute("data-field");
+        state.dirty[key] = true;
+        state.displayOverlay[key] = el.value;
+        el.closest("label").classList.add("dirty");
+      });
     });
     box.querySelectorAll("[data-extra]").forEach(function (el) {
       el.addEventListener("input", function () { state.dirty[el.getAttribute("data-extra")] = true; el.closest("label").classList.add("dirty"); });
@@ -1097,7 +1329,7 @@
       });
     });
     root.querySelectorAll("[data-sentence]").forEach(function (btn) {
-      btn.addEventListener("click", runSentence);
+      btn.addEventListener("click", applyFind);
     });
     root.querySelectorAll("[data-drawer]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -1132,6 +1364,40 @@
         state.nextStep = null;
         state.lastChanged = "stay on Accept";
         render();
+      });
+    });
+    root.querySelectorAll("[data-add-sib]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        addSibling(btn.getAttribute("data-add-sib"));
+      });
+    });
+    root.querySelectorAll("[data-find-mode]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var mode = btn.getAttribute("data-find-mode");
+        state.findMode = mode;
+        if (mode === "words") {
+          state.keyword = state.keyword || state.sentence;
+          state.sentenceParsed = null;
+          state.lastChanged = "find mode words";
+        } else {
+          state.sentence = state.sentence || state.keyword;
+          state.keyword = "";
+          state.lastChanged = "find mode sentence";
+        }
+        renderKeepFocus("findq");
+      });
+    });
+    root.querySelectorAll("[data-kind]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.kind = btn.getAttribute("data-kind");
+        state.lastChanged = "kind " + state.kind;
+        render();
+      });
+    });
+    root.querySelectorAll("[data-chip-off]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var val = btn.getAttribute("data-val");
+        setHop(btn.getAttribute("data-chip-off"), val ? decodeURIComponent(val) : null, true);
       });
     });
   }
@@ -1201,14 +1467,15 @@
 
   function init() {
     var url = new URL(location.href);
-    var q = (url.searchParams.get("variant") || "A").toUpperCase();
-    if (!VARIANTS.some(function (v) { return v.id === q; })) q = "A";
+    var q = (url.searchParams.get("variant") || "B").toUpperCase();
+    if (!VARIANTS.some(function (v) { return v.id === q; })) q = "B";
     state.variant = q;
     var rowId = url.searchParams.get("row");
     if (rowId && rowById(rowId)) state.selectedId = rowId;
     var phase = url.searchParams.get("phase");
     if (phase === "find" || phase === "sitting") state.phase = phase;
     if (q === "B" && !state.selectedId && matching()[0]) state.selectedId = matching()[0].id;
+    if (state.selectedId) prepareSitting(rowById(state.selectedId));
     document.getElementById("prev-v").addEventListener("click", function () { cycle(-1); });
     document.getElementById("next-v").addEventListener("click", function () { cycle(1); });
     document.addEventListener("keydown", function (e) {
