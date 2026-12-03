@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>PROTOTYPE — Accept home</title>
-  <!-- Three variants of the Accept home, switchable via ?variant=, throwaway under prototypes/. Hop browse is locked facet list (issue 109). -->
+  <!-- Three Browse hops treatments on the B sitting-queue chassis, switchable via ?variant=. High-cardinality named move/position. Throwaway. -->
   <style>
     :root {
       --bg: #f4f1ea;
@@ -278,6 +278,70 @@
       border: 1px dashed var(--line);
       border-radius: 8px;
     }
+    .hop-caption { font-size: .78rem; color: var(--muted); margin: 0 0 .35rem; }
+    .hop-acc {
+      display: grid;
+      grid-template-columns: 12.5rem minmax(0, 1fr);
+      gap: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      min-height: 14rem;
+    }
+    .hop-acc-nav {
+      border-right: 1px solid var(--line);
+      padding: .35rem;
+      background: #fafaf9;
+    }
+    .hop-acc-nav button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: .4rem .5rem;
+      margin: .12rem 0;
+    }
+    .hop-acc-nav .n { float: right; color: var(--muted); font-size: .75rem; }
+    .hop-acc-body { padding: .6rem .7rem; min-width: 0; }
+    .hop-acc-body input, .hop-jump input, .hop-cat-body input {
+      width: 100%;
+      padding: .4rem .5rem;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      margin-bottom: .4rem;
+    }
+    .hop-values { max-height: 12.5rem; overflow: auto; display: flex; flex-direction: column; gap: .15rem; }
+    .hop-values button { text-align: left; padding: .32rem .5rem; width: 100%; }
+    .hop-jump {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      padding: .6rem .7rem;
+    }
+    .hop-jump-groups {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: .55rem;
+      margin-top: .45rem;
+    }
+    .hop-jump-group h3 { margin: 0 0 .25rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .hop-quick { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
+    .hop-split {
+      display: grid;
+      grid-template-columns: 15rem minmax(0, 1fr);
+      gap: .55rem;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      padding: .55rem;
+    }
+    .hop-short .facet { max-height: 8.5rem; }
+    .hop-cat-tabs { display: flex; gap: .25rem; margin-bottom: .4rem; }
+    .hop-cat-tabs button { padding: .3rem .55rem; }
+    .hop-cat-body .hop-values { max-height: 14rem; }
+    @media (max-width: 900px) {
+      .hop-acc, .hop-split, .hop-jump-groups { grid-template-columns: 1fr; }
+    }
     .sib-head { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .55rem; }
     .sib-head h3 { margin: 0; }
     .help { position: relative; display: inline-flex; }
@@ -361,7 +425,7 @@
       width: 2rem; height: 2rem; border-radius: 999px;
       background: #292524; color: #fff; border-color: #44403c;
     }
-    .switcher .name { min-width: 16rem; text-align: center; }
+    .switcher .name { min-width: 18rem; text-align: center; }
     body.modal-open .switcher { visibility: hidden; }
   </style>
 </head>
@@ -376,9 +440,8 @@
   <header class="page">
     <h1>Accept home</h1>
     <p class="meta">
-      One technique or one concept per sitting. Hop browse is the locked facet list (any-order hops).
-      Siblings share instructional, volume, and chapter. Packed steps on an unreviewed technique are broken into lines for the sitting; Accept writes that correction.
-      This prototype does not write disk.
+      Sitting-queue chassis (Look for, left queue, sitting). The switcher is three Browse hops treatments for high-cardinality named moves and positions.
+      Hops come from the extracted index; this file inflates extra techniques so those lists are large. This prototype does not write disk.
     </p>
   </header>
 
@@ -386,14 +449,13 @@
     <details open>
       <summary>Question this prototype answers</summary>
       <p>
-        How should the Accept home look and behave for one technique or one concept per sitting:
-        hop browse, keyword search, sentence find, unreviewed flags, siblings, cleaned speech, playback,
-        Save, and Save and Accept (optional corpus write-back)?
+        How should Browse hops work when named move and position have hundreds of remaining values,
+        without losing any-order hops, Ctrl+click OR, and starred values on one chip?
       </p>
       <p>
-        <strong>A Workspace</strong> is the crowded three-column first pass.
-        <strong>B Sitting queue</strong> is the remix: Look for, then a left queue, then the sitting.
-        <strong>C Find then sitting</strong> is two pages: a find list, then a dedicated sitting page.
+        <strong>A Accordion typeahead</strong> opens one hop field at a time; long fields are a filter box plus ranked remaining values.
+        <strong>B Hop jump</strong> is one search across every hop field, grouped by field, with occupancy and type of move as quick chips.
+        <strong>C Short + catalog</strong> keeps occupancy, type of move, and instructor as lists; named move / start / end share one catalog with tabs.
       </p>
     </details>
   </div>
@@ -425,10 +487,11 @@
   ];
 
   var VARIANTS = [
-    { id: "A", name: "Workspace" },
-    { id: "B", name: "Sitting queue" },
-    { id: "C", name: "Find then sitting" }
+    { id: "A", name: "Accordion typeahead" },
+    { id: "B", name: "Hop jump" },
+    { id: "C", name: "Short + catalog" }
   ];
+  var LONG_HOPS = { position: 1, end: 1, namedMove: 1 };
   var SIBLING_DEF = "Siblings are the other techniques and concepts from the same instructional, volume, and chapter.";
 
   var TECH_FIELDS = [
@@ -457,7 +520,7 @@
   };
 
   var state = {
-    variant: "B",
+    variant: "A",
     hops: emptyHops(),
     kind: "both",
     volume: "",
@@ -466,9 +529,13 @@
     keyword: "",
     sentence: "",
     sentenceParsed: null,
+    hopField: "namedMove",
+    hopQuery: "",
+    hopJump: "",
+    hopCatalog: "namedMove",
     selectedId: null,
     phase: "find",
-    hopDrawer: false,
+    hopDrawer: true,
     dirty: {},
     displayOverlay: {},
     stepFix: false,
@@ -523,6 +590,74 @@
       a.volume === b.volume &&
       a.chapter_title === b.chapter_title &&
       a.chapter_start === b.chapter_start;
+  }
+
+  function inflateCorpusScale() {
+    if (ROWS.some(function (r) { return String(r.id).indexOf("scale-") === 0; })) return;
+    var instructors = [
+      "Marcelo Garcia", "John Danaher", "Gordon Ryan", "Lachlan Giles", "Craig Jones",
+      "Gui Mendes", "Rafa Mendes", "Eddie Bravo", "Bernardo Faria", "Keenan Cornelius",
+      "Ryan Hall", "Andre Galvao"
+    ];
+    var moves = [
+      "Hip bump sweep", "Scissor sweep", "Pendulum sweep", "Flower sweep", "Waiter sweep",
+      "Butterfly sweep", "X-guard sweep", "Single-leg X sweep", "Lasso sweep", "Spider sweep",
+      "Toreando pass", "Leg drag pass", "Knee cut pass", "Smash pass", "Over-under pass",
+      "Stack pass", "Long-step pass", "Body lock pass", "Folding pass", "Headquarters pass",
+      "Armbar", "Triangle", "Omoplata", "Kimura", "Americana",
+      "Guillotine", "Darce", "Anaconda", "Rear naked choke", "Bow and arrow",
+      "Heel hook", "Toe hold", "Kneebar", "Calf slicer", "Estima lock",
+      "Back take from turtle", "Berimbolo", "Kiss of the dragon", "Crab ride", "Truck",
+      "Double leg", "Single leg", "Ankle pick", "Arm drag takedown", "Uchi mata",
+      "Elbow escape", "Knee escape", "Granby", "Frame and shrimp", "Technical stand-up",
+      "Kesa gatame", "North-south choke", "Mount arm triangle", "S-mount armbar", "High-elbow guillotine",
+      "De la Riva back take", "Reverse de la Riva sweep", "Worm guard sweep", "Lapel feeding pass", "50/50 entry",
+      "Outside ashi entry", "Inside sankaku", "Cross ashi", "Outside heel hook from saddle", "Back take from mount",
+      "Collar-sleeve sweep", "Loop choke", "Baseball bat choke", "Ezekiel", "Clock choke"
+    ];
+    var positions = [
+      "standing", "closed-guard", "open-guard", "butterfly-guard", "half-guard", "deep-half",
+      "de-la-riva", "reverse-de-la-riva", "spider-guard", "lasso-guard", "worm-guard", "x-guard",
+      "single-leg-x", "outside-ashi", "inside-sankaku", "saddle", "fifty-fifty", "leg-drag-position",
+      "knee-on-belly", "side-control", "north-south", "mount", "s-mount", "rear-mount",
+      "turtle", "knee-shield", "z-guard", "lockdown", "hq-position", "body-lock-pass-position",
+      "collar-sleeve", "k-guard", "ashigarami", "truck-position", "crab-ride"
+    ];
+    var types = ["takedown", "sweep", "pass", "escape", "submission", "transition", "back-take"];
+    var occ = ["top", "bottom", "neutral"];
+    var rules = ["gi", "no-gi", "both"];
+    var i;
+    for (i = 0; i < 280; i++) {
+      var startPos = positions[i % positions.length];
+      var endPos = positions[(i * 5 + 3) % positions.length];
+      var move = moves[i % moves.length];
+      if (i % 13 === 0) startPos += "*";
+      if (i % 17 === 0) move += "*";
+      ROWS.push({
+        id: "scale-" + i,
+        kind: "technique",
+        status: i % 4 === 0 ? "reviewed" : "unreviewed",
+        unique_identifier: i % 4 === 0 ? "scale-uid-" + i : "",
+        instructor: instructors[i % instructors.length],
+        instructional: instructors[i % instructors.length] + " System",
+        volume: instructors[i % instructors.length] + " System - S01E" + String((i % 12) + 1).padStart(2, "0") + ".mp4",
+        chapter_title: move.replace(/\*$/, "") + " chapter",
+        chapter_start: (i * 17) % 3600,
+        array_index: 0,
+        named_move: move,
+        ruleset: rules[i % 3],
+        move_type: types[i % types.length],
+        start_occupancy: occ[i % 3],
+        start_position: startPos,
+        end_occupancy: occ[(i + 1) % 3],
+        end_position: endPos,
+        technique_steps: "1. Establish " + startPos.replace(/\*$/, "") + ".\n2. Finish " + move.replace(/\*$/, "") + ".",
+        main_ideas: "Scale row for hop cardinality.",
+        concept: "",
+        showings: [{ start: (i * 17) % 3600, end: ((i * 17) % 3600) + 40 }],
+        cleaned_speech: "Establish the position and finish the move."
+      });
+    }
   }
 
   function endKey(r) {
@@ -928,16 +1063,137 @@
   }
 
   function facetsHtml() {
-    return STEPS.map(function (step) {
-      var opts = facetOptions(step, state.hops);
-      var chosen = hopList(state.hops[step.key]).map(starStrip);
-      var items = opts.map(function (o) {
-        var on = chosen.indexOf(o.value) >= 0;
-        return '<button type="button" class="' + (on ? "active" : "") + '" data-hop="' + step.key + '" data-val="' + encodeURIComponent(o.value) + '">' +
-          o.label + ' <span class="count">' + o.n + "</span></button>";
-      }).join("") || '<div class="empty">No values.</div>';
-      return '<div class="facet"><h3>' + step.label + "</h3>" + items + "</div>";
-    }).join("") + '<button type="button" data-reset-hops="1">Clear hops</button>';
+    return STEPS.map(function (step) { return facetBlockHtml(step, 40); }).join("") +
+      '<button type="button" data-reset-hops="1">Clear hops</button>';
+  }
+
+  function facetBlockHtml(step, limit) {
+    var opts = rankedOpts(step, "");
+    var shown = typeof limit === "number" ? opts.slice(0, limit) : opts;
+    var chosen = hopList(state.hops[step.key]).map(starStrip);
+    var items = hopValueButtons(step, shown, chosen) || '<div class="empty">No values.</div>';
+    return '<div class="facet"><h3>' + step.label + " · " + opts.length + "</h3>" + items + "</div>";
+  }
+
+  function rankedOpts(step, query) {
+    var opts = facetOptions(step, state.hops);
+    var q = String(query || "").trim().toLowerCase();
+    if (q) {
+      opts = opts.filter(function (o) {
+        var label = step.key === "end" ? prettyEnd(o.value) : pretty(o.value);
+        return label.toLowerCase().indexOf(q) >= 0 || String(o.value).toLowerCase().indexOf(q) >= 0;
+      });
+    }
+    opts.sort(function (a, b) { return b.n - a.n || String(a.value).localeCompare(String(b.value)); });
+    return opts;
+  }
+
+  function hopValueButtons(step, opts, chosen) {
+    chosen = chosen || hopList(state.hops[step.key]).map(starStrip);
+    return opts.map(function (o) {
+      var on = chosen.indexOf(o.value) >= 0;
+      return '<button type="button" class="' + (on ? "active" : "") + '" data-hop="' + step.key + '" data-val="' + encodeURIComponent(o.value) + '">' +
+        o.label + ' <span class="count">' + o.n + "</span></button>";
+    }).join("");
+  }
+
+  function hopCaption() {
+    var nMove = rankedOpts(STEPS.find(function (s) { return s.key === "namedMove"; }), "").length;
+    var nPos = rankedOpts(STEPS.find(function (s) { return s.key === "position"; }), "").length;
+    return '<p class="hop-caption">Remaining from the extracted index: named move ' + nMove +
+      ", start position " + nPos + ". Sample is inflated for cardinality. Ctrl+click ORs inside a hop.</p>";
+  }
+
+  function hopAccordionHtml() {
+    var field = STEPS.find(function (s) { return s.key === state.hopField; }) || STEPS[4];
+    var opts = rankedOpts(field, LONG_HOPS[field.key] ? state.hopQuery : "");
+    var limit = LONG_HOPS[field.key] ? 20 : 40;
+    var shown = opts.slice(0, limit);
+    var nav = STEPS.map(function (step) {
+      var n = rankedOpts(step, "").length;
+      return '<button type="button" class="' + (step.key === field.key ? "active" : "") + '" data-hop-field="' + step.key + '">' +
+        step.label + ' <span class="n">' + n + "</span></button>";
+    }).join("");
+    var filter = LONG_HOPS[field.key]
+      ? '<input type="search" id="hopq" placeholder="Filter remaining ' + field.label.toLowerCase() + ' values" value="' + esc(state.hopQuery) + '" />'
+      : "";
+    var more = opts.length > shown.length
+      ? '<p class="count">Showing ' + shown.length + " of " + opts.length + " remaining. Type to narrow.</p>"
+      : '<p class="count">' + opts.length + " remaining</p>";
+    return (
+      '<div class="hop-acc">' +
+        '<div class="hop-acc-nav">' + nav + "</div>" +
+        '<div class="hop-acc-body">' + hopCaption() + filter + more +
+          '<div class="hop-values">' + (hopValueButtons(field, shown) || '<div class="empty">No remaining values.</div>') + "</div>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
+  function hopJumpHtml() {
+    var q = state.hopJump.trim();
+    var groups;
+    if (q.length) {
+      groups = STEPS.map(function (step) {
+        var opts = rankedOpts(step, q);
+        return { step: step, opts: opts.slice(0, 8), total: opts.length };
+      }).filter(function (g) { return g.total > 0; });
+    } else {
+      groups = [];
+    }
+    var groupHtml = groups.map(function (g) {
+      return '<div class="hop-jump-group"><h3>' + g.step.label + " · " + g.total + "</h3>" +
+        '<div class="hop-values">' + hopValueButtons(g.step, g.opts) + "</div></div>";
+    }).join("");
+    var occ = STEPS.find(function (s) { return s.key === "occupancy"; });
+    var typ = STEPS.find(function (s) { return s.key === "moveType"; });
+    var quick = hopValueButtons(occ, rankedOpts(occ, "").slice(0, 6)) +
+      hopValueButtons(typ, rankedOpts(typ, "").slice(0, 8));
+    return (
+      '<div class="hop-jump">' + hopCaption() +
+        '<input type="search" id="hopjump" placeholder="Jump to a named move, position, occupancy, instructor…" value="' + esc(state.hopJump) + '" />' +
+        (q.length
+          ? '<div class="hop-jump-groups">' + (groupHtml || '<div class="empty">No hops match.</div>') + "</div>"
+          : '<p class="muted">Type at least one character. Occupancy and type of move stay as quick chips so a hop can start there too.</p>' +
+            '<div class="hop-quick">' + quick + "</div>") +
+      "</div>"
+    );
+  }
+
+  function hopSplitHtml() {
+    var shortKeys = { occupancy: 1, moveType: 1, instructor: 1 };
+    var catalogKeys = { namedMove: 1, position: 1, end: 1 };
+    var short = STEPS.filter(function (s) { return shortKeys[s.key]; }).map(function (step) {
+      return facetBlockHtml(step, 20);
+    }).join("");
+    var cat = STEPS.find(function (s) { return s.key === state.hopCatalog; }) || STEPS[4];
+    var tabs = STEPS.filter(function (s) { return catalogKeys[s.key]; }).map(function (step) {
+      var n = rankedOpts(step, "").length;
+      return '<button type="button" class="' + (step.key === cat.key ? "active" : "") + '" data-catalog="' + step.key + '">' +
+        step.label + " · " + n + "</button>";
+    }).join("");
+    var opts = rankedOpts(cat, state.hopQuery);
+    var shown = opts.slice(0, 30);
+    var more = opts.length > shown.length
+      ? '<p class="count">Showing ' + shown.length + " of " + opts.length + ". Type to narrow.</p>"
+      : '<p class="count">' + opts.length + " remaining</p>";
+    return (
+      '<div class="hop-split">' +
+        '<div class="hop-short">' + hopCaption() + short + "</div>" +
+        '<div class="hop-cat-body">' +
+          '<div class="hop-cat-tabs">' + tabs + "</div>" +
+          '<input type="search" id="hopq" placeholder="Filter this catalog" value="' + esc(state.hopQuery) + '" />' +
+          more +
+          '<div class="hop-values">' + (hopValueButtons(cat, shown) || '<div class="empty">No remaining values.</div>') + "</div>" +
+        "</div>" +
+      "</div>"
+    );
+  }
+
+  function hopBrowseHtml() {
+    if (state.variant === "B") return hopJumpHtml();
+    if (state.variant === "C") return hopSplitHtml();
+    return hopAccordionHtml();
   }
 
   function volumeOptions() {
@@ -1001,7 +1257,7 @@
           '<button type="button" data-sentence="1">Find</button>' +
         "</div>" +
         hopChipsHtml() +
-        (state.hopDrawer ? '<div class="drawer">' + facetsHtml() + "</div>" : "") +
+        (state.hopDrawer ? hopBrowseHtml() : "") +
       "</div>"
     );
   }
@@ -1153,13 +1409,15 @@
       state.selectedId = open.id;
       prepareSitting(open);
     }
-    var list = rows.map(function (r) { return rowCard(r, open && r.id === open.id); }).join("");
+    var visible = rows.slice(0, 40);
+    if (open && rows.indexOf(open) >= 40) visible = [open].concat(visible.slice(0, 39));
+    var list = visible.map(function (r) { return rowCard(r, open && r.id === open.id); }).join("");
     return (
       '<div class="coach">' +
         jobbarHtml() + settingsHtml() +
         '<div class="b-home">' +
           '<div class="command">' + findWellHtml() + "</div>" +
-          '<div class="queue"><h3 class="muted">Queue · ' + rows.length + "</h3>" +
+          '<div class="queue"><h3 class="muted">Queue · ' + rows.length + (rows.length > 40 ? " · showing 40" : "") + "</h3>" +
             queueToolsHtml() +
             '<div class="rows">' + (list || '<div class="empty">No rows.</div>') + "</div></div>" +
           '<div class="sitting-stack">' + sittingFormHtml(open) + siblingsHtml(open, "Siblings") + "</div>" +
@@ -1215,6 +1473,8 @@
       "<div><dt>Keyword</dt><dd>" + (state.keyword || "—") + "</dd></div>" +
       "<div><dt>Sentence</dt><dd>" + (parsed ? esc(parsed.find_string) : "—") + "</dd></div>" +
       "<div><dt>Matching</dt><dd>" + matching().length + " of " + ROWS.length + "</dd></div>" +
+      "<div><dt>Named-move values</dt><dd>" + rankedOpts(STEPS.find(function (s) { return s.key === "namedMove"; }), "").length + "</dd></div>" +
+      "<div><dt>Browse hops</dt><dd>" + VARIANTS[currentVariantIndex()].name + "</dd></div>" +
       "<div><dt>Sitting</dt><dd>" + (row ? row.kind + " · " + titleOf(row).slice(0, 32) : "—") + "</dd></div>" +
       "<div><dt>Unique identifier</dt><dd>" + (row && row.unique_identifier ? row.unique_identifier : "—") + "</dd></div>" +
       "<div><dt>Playback</dt><dd>" + (state.playback ? state.playback.label + " · " + state.playback.chapter : "—") + "</dd></div>" +
@@ -1273,6 +1533,22 @@
       state.lastChanged = "unreviewed only " + unrev.checked;
       render();
     });
+    var hopq = root.querySelector("#hopq");
+    if (hopq) {
+      hopq.addEventListener("input", function () {
+        state.hopQuery = hopq.value;
+        state.lastChanged = "hop filter";
+        renderKeepFocus("hopq", hopq.selectionStart);
+      });
+    }
+    var hopjump = root.querySelector("#hopjump");
+    if (hopjump) {
+      hopjump.addEventListener("input", function () {
+        state.hopJump = hopjump.value;
+        state.lastChanged = "hop jump";
+        renderKeepFocus("hopjump", hopjump.selectionStart);
+      });
+    }
   }
 
   function bindSitting(root) {
@@ -1400,6 +1676,22 @@
         setHop(btn.getAttribute("data-chip-off"), val ? decodeURIComponent(val) : null, true);
       });
     });
+    root.querySelectorAll("[data-hop-field]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.hopField = btn.getAttribute("data-hop-field");
+        state.hopQuery = "";
+        state.lastChanged = "hop field " + state.hopField;
+        render();
+      });
+    });
+    root.querySelectorAll("[data-catalog]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.hopCatalog = btn.getAttribute("data-catalog");
+        state.hopQuery = "";
+        state.lastChanged = "catalog " + state.hopCatalog;
+        render();
+      });
+    });
   }
 
   function bindModal(root) {
@@ -1446,14 +1738,13 @@
     var i = currentVariantIndex();
     var next = VARIANTS[(i + dir + VARIANTS.length) % VARIANTS.length];
     state.variant = next.id;
-    if (next.id !== "C") state.phase = "sitting";
     state.lastChanged = "variant " + next.id;
     render();
   }
 
   function render() {
     renderState();
-    var html = state.variant === "B" ? renderB() : state.variant === "C" ? renderC() : renderA();
+    var html = renderB();
     var app = document.getElementById("app");
     app.innerHTML = html;
     bind(app);
@@ -1467,14 +1758,15 @@
 
   function init() {
     var url = new URL(location.href);
-    var q = (url.searchParams.get("variant") || "B").toUpperCase();
-    if (!VARIANTS.some(function (v) { return v.id === q; })) q = "B";
+    inflateCorpusScale();
+    var q = (url.searchParams.get("variant") || "A").toUpperCase();
+    if (!VARIANTS.some(function (v) { return v.id === q; })) q = "A";
     state.variant = q;
     var rowId = url.searchParams.get("row");
     if (rowId && rowById(rowId)) state.selectedId = rowId;
     var phase = url.searchParams.get("phase");
     if (phase === "find" || phase === "sitting") state.phase = phase;
-    if (q === "B" && !state.selectedId && matching()[0]) state.selectedId = matching()[0].id;
+    if (!state.selectedId && matching()[0]) state.selectedId = matching()[0].id;
     if (state.selectedId) prepareSitting(rowById(state.selectedId));
     document.getElementById("prev-v").addEventListener("click", function () { cycle(-1); });
     document.getElementById("next-v").addEventListener("click", function () { cycle(1); });
