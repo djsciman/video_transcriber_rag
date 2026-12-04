@@ -1,12 +1,13 @@
-"""Accept job: Look for Words, then one technique sitting."""
+"""Accept job: Look for Words, then one technique or concept sitting."""
 
 from __future__ import annotations
 
 import html
+from pathlib import Path
 from urllib.parse import urlencode
 
 from coach_app.extracted_index import ExtractedIndex
-from coach_app.settings import extracted_index_path
+from coach_app.settings import extracted_index_path, video_root
 
 
 def accept_body(fields: dict[str, list[str]], *, embedder=None) -> str:
@@ -16,9 +17,9 @@ def accept_body(fields: dict[str, list[str]], *, embedder=None) -> str:
     index = _open_index(embedder)
     try:
         if index is not None and words:
-            rows = index.keyword_search(words, kind="techniques")
+            rows = index.keyword_search(words, kind="both")
         if index is not None:
-            sitting = _find_technique(index, fields)
+            sitting = _find_row(index, fields)
     finally:
         if index is not None:
             index.close()
@@ -37,15 +38,21 @@ def post_accept(fields: dict[str, list[str]], *, embedder=None) -> str:
     action = _text(fields, "action")
     index = _open_index(embedder)
     try:
-        row = _find_technique(index, fields) if index is not None else None
+        row = _find_row(index, fields) if index is not None else None
         if index is None or row is None or action == "back":
             return _list_path(words, row)
-        edits = {"technique_steps": _raw(fields, "technique_steps")}
+        edits = _edits(row, fields)
         if action == "save":
             index.save(row, edits)
             return _sitting_path(words, row)
         if action == "save_and_accept":
-            index.save_and_accept(row, edits)
+            write_back = row.kind == "concept" and _text(fields, "write_back") == "yes"
+            index.save_and_accept(
+                row,
+                edits,
+                write_back_corpus=write_back,
+                corpus_root=_corpus_root() if write_back else None,
+            )
             return _list_path(words, row, hint=True)
         return _list_path(words, row)
     finally:
@@ -81,16 +88,20 @@ def _window(words: str, row) -> str:
     if row is None:
         return ""
     back = html.escape(_list_path(words, row), quote=True)
-    steps = html.escape(row.technique_steps)
     hidden = _hidden(_identity_query(words, row))
+    if row.kind == "concept":
+        title = row.concept or "Concept"
+        field = _concept_field(row.concept)
+    else:
+        title = row.named_move or "Technique"
+        field = _steps_field(row.technique_steps)
     return (
         '<aside class="detail-window is-open" role="dialog" aria-labelledby="sitting-title">\n'
         f'<form class="sitting" method="post" action="/accept" data-return="{back}">\n'
         '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
-        f'<h2 id="sitting-title">{html.escape(row.named_move or "Technique")}</h2>\n'
+        f'<h2 id="sitting-title">{html.escape(title)}</h2>\n'
         f"{_next_step()}"
-        '<label for="technique_steps">Steps</label>\n'
-        f'<textarea id="technique_steps" name="technique_steps">{steps}</textarea>\n'
+        f"{field}"
         f"{hidden}"
         '<button type="submit" name="action" value="save">Save</button>\n'
         '<button type="submit" name="action" value="save_and_accept" data-leave>'
@@ -98,6 +109,41 @@ def _window(words: str, row) -> str:
         "</form>\n"
         "</aside>\n"
     )
+
+
+def _steps_field(steps: str) -> str:
+    return (
+        '<label for="technique_steps">Steps</label>\n'
+        f'<textarea id="technique_steps" name="technique_steps">{html.escape(steps)}</textarea>\n'
+    )
+
+
+def _concept_field(concept: str) -> str:
+    return (
+        '<label for="concept">Concept</label>\n'
+        f'<textarea id="concept" name="concept">{html.escape(concept)}</textarea>\n'
+        '<fieldset>\n'
+        "<legend>Write back</legend>\n"
+        '<label><input type="radio" name="write_back" value="no" checked> No</label>\n'
+        '<label><input type="radio" name="write_back" value="yes"> Yes</label>\n'
+        "</fieldset>\n"
+    )
+
+
+def _edits(row, fields: dict[str, list[str]]) -> dict[str, str]:
+    if row.kind == "concept":
+        return {"concept": _raw(fields, "concept")}
+    return {"technique_steps": _raw(fields, "technique_steps")}
+
+
+def _corpus_root():
+    root = video_root()
+    if not root:
+        return None
+    path = Path(root)
+    if not path.is_dir():
+        return None
+    return path
 
 
 def _next_step() -> str:
@@ -171,11 +217,12 @@ _SITTING_SCRIPT = """
 """
 
 
-def _find_technique(index, fields: dict[str, list[str]]):
+def _find_row(index, fields: dict[str, list[str]]):
     video = _text(fields, "video_file")
     title = _text(fields, "chapter_title")
     start_raw = _text(fields, "chapter_start")
     index_raw = _text(fields, "array_index")
+    kind = _text(fields, "kind") or "technique"
     if not video or start_raw == "" or index_raw == "":
         return None
     try:
@@ -184,7 +231,7 @@ def _find_technique(index, fields: dict[str, list[str]]):
     except ValueError:
         return None
     for row in index.rows():
-        if row.kind != "technique":
+        if row.kind != kind:
             continue
         if row.video_file != video or row.array_index != array_index:
             continue
@@ -198,13 +245,16 @@ def _find_technique(index, fields: dict[str, list[str]]):
 
 def _queue(words: str, rows) -> str:
     if not words:
-        return '<p class="empty">Look for words to see matching techniques.</p>'
+        return '<p class="empty">Look for words to see matching techniques and concepts.</p>'
     if not rows:
-        return '<p class="empty">No matching techniques.</p>'
+        return '<p class="empty">No matching techniques or concepts.</p>'
     items = []
     for row in rows:
         href = "/accept?" + urlencode(_identity_query(words, row))
-        label = row.named_move or row.chapter_title or "Technique"
+        if row.kind == "concept":
+            label = row.concept or "Concept"
+        else:
+            label = row.named_move or row.chapter_title or "Technique"
         opener = _opener_id(row)
         items.append(
             "<li>"
@@ -218,6 +268,7 @@ def _queue(words: str, rows) -> str:
 def _identity_query(words: str, row) -> dict[str, str]:
     return {
         "words": words,
+        "kind": row.kind,
         "video_file": row.video_file,
         "chapter_title": row.chapter_title,
         "chapter_start": _start_text(row.chapter_start),
@@ -227,7 +278,7 @@ def _identity_query(words: str, row) -> dict[str, str]:
 
 def _opener_id(row) -> str:
     start = _start_text(row.chapter_start).replace(".", "-")
-    return f"opener-{start}-{row.array_index}"
+    return f"opener-{row.kind}-{start}-{row.array_index}"
 
 
 def _start_text(start: float) -> str:

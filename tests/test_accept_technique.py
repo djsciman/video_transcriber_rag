@@ -40,7 +40,7 @@ def _seed_index(tmp_path):
     return location
 
 
-def test_look_for_words_shows_matching_techniques_only(tmp_path):
+def test_look_for_words_shows_the_matching_technique_and_concept(tmp_path):
     _seed_index(tmp_path)
     with CoachApp(tmp_path) as app:
         home = _Page(_get(app.url.rstrip("/") + "/accept"))
@@ -56,11 +56,15 @@ def test_look_for_words_shows_matching_techniques_only(tmp_path):
         for href, label in page.links
         if "video_file=" in href and href.startswith("/accept?")
     ]
-    assert [label for _href, label in sittings] == ["Butterfly sweep"]
-    query = parse_qs(urlparse(sittings[0][0]).query)
+    assert [label for _href, label in sittings] == [
+        CONCEPT_ABOUT_RESHOOT,
+        "Butterfly sweep",
+    ]
+    technique = next(href for href, label in sittings if label == "Butterfly sweep")
+    query = parse_qs(urlparse(technique).query)
     assert query["words"] == ["reshoot"]
     assert query["chapter_title"] == ["SHOOT & RESHOOT"]
-    assert CONCEPT_ABOUT_RESHOOT not in page.text
+    assert query["kind"] == ["technique"]
     assert "Knee slice" not in page.text
     assert "<h2>Accept</h2>" in markup
 
@@ -206,7 +210,9 @@ def test_back_drops_edits_and_save_and_accept_mints_one_identifier(tmp_path):
         base = app.url.rstrip("/")
         queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
         href = next(href for href, label in _Page(queue).links if label == "Butterfly sweep")
-        opener = re.search(r'id="(opener-[^"]+)"', queue).group(1)
+        opener = re.search(
+            r'id="(opener-[^"]+)"[^>]*>Butterfly sweep<', queue
+        ).group(1)
         opened = _get(base + href)
         form = _sitting_form(opened)
         assert form["method"] == "post"
