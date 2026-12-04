@@ -155,11 +155,36 @@
     }
     .bar .tabs { border-bottom: 0; margin: 0; }
     .bar .tabs button { min-height: 36px; }
-    .sheet-wrap { display: grid; grid-template-columns: 280px 1fr; flex: 1; min-height: 0; }
-    .sheet-wrap.solo { grid-template-columns: 1fr; }
-    .context { border-right: 1px solid var(--line); }
-    .sheet { border-left: 2px solid var(--accent); display: flex; flex-direction: column; }
+    .sheet-wrap { position: relative; flex: 1; min-height: 560px; overflow: hidden; }
+    .underlay { opacity: 0.38; pointer-events: none; user-select: none; }
+    .sheet {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(760px, calc(100% - 220px));
+      background: var(--surface);
+      border-left: 2px solid var(--accent);
+      box-shadow: -16px 0 36px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      overflow: auto;
+      z-index: 2;
+    }
+    .sheet.sheet-in { animation: sheet-in 220ms ease-out; }
+    .underlay.dim-in { animation: dim-back 220ms ease-out; }
+    @keyframes sheet-in {
+      from { transform: translateX(100%); }
+      to { transform: translateX(0); }
+    }
+    @keyframes dim-back {
+      from { opacity: 1; }
+      to { opacity: 0.38; }
+    }
     .sheet .foot { margin-top: auto; padding-top: 0.6rem; }
+    @media (prefers-reduced-motion: reduce) {
+      .sheet.sheet-in, .underlay.dim-in { animation: none; }
+    }
     .stack-shell { display: flex; flex-direction: column; min-height: 640px; }
     .return-bar, .flow-bar {
       display: flex;
@@ -269,7 +294,7 @@
     <details class="proto" open>
       <summary>Question — how the three-job shell is arranged</summary>
       <p>A Rail and stage: jobs live in a left rail. Settings sits under a rule at the foot of the rail, not as a fourth job. An inner flow replaces the stage. The rail keeps the outer job.</p>
-      <p>B Bar and sheet: jobs are underline tabs in a top bar. Settings stays a button at the far right. Sections inside a job are underline tabs too. An inner flow covers the work in a sheet. A left strip keeps the lesson or row you will return to.</p>
+      <p>B Bar and sheet: jobs are underline tabs in a top bar. Settings stays a button at the far right. Sections inside a job are underline tabs too. A nested job slides in from the right. The job underneath stays visible and drops to 38% opacity until you close the nested job.</p>
       <p>C Return stack: the work is the page. Jobs hide in a Jobs menu, with Settings below a divider in that menu. An inner flow adds a second bar. Guidance sits between the bars.</p>
     </details>
     <div class="proto scenarios" id="scenarios">
@@ -327,6 +352,7 @@
       transcriptFolder: "C:/Users/dumbo/Documents/GitHub/bjj_transcripts/library",
       indexPath: "local extracted index",
       returnSnap: null,
+      animateSheet: false,
       lastChanged: "Opened Accept home."
     };
 
@@ -418,6 +444,7 @@
       if (!state.flow) snapshot();
       state.flow = name;
       state.menu = false;
+      state.animateSheet = true;
       state.lastChanged = "Opened " + flowName() + " on this screen. Returns to " + returnText() + ".";
     }
     function closeFlow() {
@@ -512,6 +539,7 @@
       }
       if (!state.returnSnap) snapshot();
       state.flow = "curate";
+      state.animateSheet = true;
       state.lastChanged = "Guidance only: Curate opened on this screen. Other unreviewed rows stay put.";
     }
     function openRow(id) {
@@ -737,6 +765,11 @@
       }
       return '<div class="tabs" role="tablist" aria-label="Build a unit">' + phases + '</div><p class="helper">Tight waist · gi · ' + countLabel() + ' still unreviewed elsewhere. This unit does not wait for them.</p>' + lessonBtns + body;
     }
+    function outerBody() {
+      if (state.outer === "accept") return acceptHome();
+      if (state.outer === "curate") return curateHome();
+      return buildHome();
+    }
     function stageInner() {
       if (state.flow && state.returnSnap) {
         if (state.flow === "accept") return acceptEditor();
@@ -759,11 +792,18 @@
         '<div class="between">' + nextHtml() + '</div>' + stageInner() + '</div></div>';
     }
     function variantB() {
-      var split = state.returnSnap ? "sheet-wrap" : "sheet-wrap solo";
-      var context = state.returnSnap ? '<aside class="context"><h2 class="kicker">Still here</h2><p>' + esc(returnText()) + '</p>' + returnLine() + '</aside>' : '';
-      var sheet = state.returnSnap ? '<div class="sheet"><div>' + chips() + ' ' + closeBtn() + '</div>' + backlog() + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>' : '<div class="stage">' + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>';
+      var body;
+      if (state.returnSnap) {
+        var enter = state.animateSheet ? " sheet-in" : "";
+        var dim = state.animateSheet ? " dim-in" : "";
+        body = '<div class="sheet-wrap"><div class="underlay' + dim + '" inert><div class="stage">' + outerBody() + '</div></div>' +
+          '<div class="sheet' + enter + '"><div>' + chips() + ' ' + closeBtn() + '</div>' + returnLine() + stageInner() +
+          '<div class="foot">' + nextHtml() + '</div></div></div>';
+      } else {
+        body = '<div class="stage">' + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>';
+      }
       return '<div class="proposed bar-shell" data-variant="B"><div class="bar"><div class="tabs" role="tablist" aria-label="Jobs">' + jobButtons(true) + '</div><div class="spacer"></div>' + settingsBtn() + '</div>' +
-        '<div class="' + split + '">' + context + sheet + '</div></div>';
+        body + '</div>';
     }
     function variantC() {
       var pop = state.menu ? '<div class="jobs-pop" role="menu">' + jobButtons() + '<hr />' + settingsBtn() + '</div>' : '';
@@ -805,6 +845,7 @@
       document.getElementById("state-json").textContent = JSON.stringify(publicState(), null, 2);
       document.getElementById("switch-label").textContent = state.variant + " (" + variantMeta().name + ")";
       document.title = "PROTOTYPE — " + variantMeta().name;
+      state.animateSheet = false;
     }
     function cycle(step) {
       var ids = VARIANTS.map(function (v) { return v.id; });
