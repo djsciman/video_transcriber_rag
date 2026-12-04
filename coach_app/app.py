@@ -142,14 +142,6 @@ def render_accept(store: CuratedStore) -> str:
     )
 
 
-def render_build(store: CuratedStore) -> str:
-    return render_shell(
-        title="Build a unit",
-        current="build",
-        body='<section class="panel"><h2>Build a unit</h2></section>',
-    )
-
-
 def _settings_panel() -> str:
     root = saved_video_root() or ""
     folder = saved_transcript_folder() or ""
@@ -221,7 +213,6 @@ def _call_get(screen: Screen, app: "CoachApp", fields: dict[str, list[str]]) -> 
 
 add_screen(Screen("home", "/", "Home", get=render_home))
 add_screen(Screen("accept", "/accept", "", get=render_accept))
-add_screen(Screen("build", "/build", "", get=render_build))
 add_screen(Screen("settings", "/settings", "", post=save_settings))
 import coach_app.ui_topics
 import coach_app.ui_curate  # noqa: E402
@@ -232,6 +223,7 @@ import coach_app.ui_design
 import coach_app.ui_sheet
 import coach_app.ui_library
 import coach_app.ui_print
+import coach_app.ui_build  # noqa: E402
 
 
 class CoachApp:

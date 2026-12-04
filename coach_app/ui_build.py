@@ -1,0 +1,164 @@
+"""Build a unit: phase tabs, an open topic, and the briefing memo."""
+
+from __future__ import annotations
+
+import html
+from urllib.parse import urlencode
+
+from coach_app.app import Screen, add_screen, render_shell
+from coach_app.briefing import brief_topic
+from coach_app.store import CuratedStore, Topic
+from coach_app.topics import open_topic, remove_topic
+from coach_app.ui_briefing import _STYLE, _advisor, _memo
+from coach_app.ui_topics import _ensure_unit
+
+_PHASES = (
+    ("briefing", "Briefing"),
+    ("finder", "Finder"),
+    ("design", "Design"),
+    ("draft", "Draft"),
+    ("print", "Print"),
+)
+
+_PHASE_KEYS = """
+<script>
+(function () {
+  var list = document.querySelector('[aria-label="Build phases"]');
+  if (!list) return;
+  list.addEventListener("keydown", function (event) {
+    var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
+    var index = tabs.indexOf(document.activeElement);
+    if (index < 0) return;
+    var key = event.key;
+    var next = null;
+    if (key === "ArrowRight" || key === "ArrowDown") {
+      next = tabs[(index + 1) % tabs.length];
+    } else if (key === "ArrowLeft" || key === "ArrowUp") {
+      next = tabs[(index - 1 + tabs.length) % tabs.length];
+    } else if (key === "Tab") {
+      if (event.shiftKey && index === 0) return;
+      if (!event.shiftKey && index === tabs.length - 1) return;
+      next = event.shiftKey
+        ? tabs[(index - 1 + tabs.length) % tabs.length]
+        : tabs[(index + 1) % tabs.length];
+    }
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+    if (key !== "Tab" && next.href) window.location.assign(next.href);
+  });
+})();
+</script>
+"""
+
+
+def _first(fields: dict[str, list[str]], key: str) -> str:
+    values = fields.get(key) or [""]
+    return values[0] if values else ""
+
+
+def _selected_phase(fields: dict[str, list[str]]) -> str:
+    phase = _first(fields, "phase")
+    known = {item[0] for item in _PHASES}
+    if phase in known:
+        return phase
+    return "briefing"
+
+
+def _phase_href(phase: str, name: str, ruleset: str) -> str:
+    query = {"phase": phase}
+    if name:
+        query["name"] = name
+        query["ruleset"] = ruleset
+    return "/build?" + urlencode(query)
+
+
+def _phase_tabs(selected: str, name: str = "", ruleset: str = "") -> str:
+    links = []
+    for phase, label in _PHASES:
+        href = _phase_href(phase, name, ruleset)
+        current = ' aria-current="page"' if phase == selected else ""
+        links.append(
+            f'<a role="tab" href="{html.escape(href, quote=True)}"{current}>'
+            f"{html.escape(label)}</a>"
+        )
+    return (
+        '<div class="job-tabs" role="tablist" aria-label="Build phases">\n'
+        + "\n".join(links)
+        + "\n</div>\n"
+        + _PHASE_KEYS
+    )
+
+
+def _open_form() -> str:
+    return (
+        '<form method="post" action="/build">\n'
+        '<label for="topic_name">Topic name</label>\n'
+        '<input id="topic_name" name="name" type="text">\n'
+        '<div class="choices">\n'
+        '<label><input type="radio" name="ruleset" value="gi"> gi</label>\n'
+        '<label><input type="radio" name="ruleset" value="no-gi"> no-gi</label>\n'
+        "</div>\n"
+        '<button type="submit">Open</button>\n'
+        "</form>\n"
+    )
+
+
+def _topic_identity(topic: Topic) -> str:
+    return (
+        f"<p>{html.escape(topic.name)} ({html.escape(topic.ruleset)})</p>\n"
+        '<form method="post" action="/build">\n'
+        f'<input type="hidden" name="name" value="{html.escape(topic.name, quote=True)}">\n'
+        f'<input type="hidden" name="ruleset" value="{html.escape(topic.ruleset, quote=True)}">\n'
+        '<input type="hidden" name="remove" value="1">\n'
+        '<button type="submit">Remove</button>\n'
+        "</form>\n"
+    )
+
+
+def _briefing_panel(store: CuratedStore, topic: Topic) -> str:
+    memo = brief_topic(store, topic.name, topic.ruleset, _advisor(store))
+    if memo is None:
+        return '<p class="empty">That topic is not open.</p>\n'
+    return f"<style>{_STYLE}</style>\n" + _memo(store, topic, memo)
+
+
+def _phase_panel(store: CuratedStore, topic: Topic, phase: str) -> str:
+    if phase == "briefing":
+        return _briefing_panel(store, topic)
+    return f'<section id="{html.escape(phase, quote=True)}"></section>\n'
+
+
+def render_build(store: CuratedStore, fields: dict[str, list[str]]) -> str:
+    phase = _selected_phase(fields)
+    topic = store.topic(_first(fields, "name"), _first(fields, "ruleset"))
+    if topic is None:
+        tabs = _phase_tabs(phase)
+        panel = _open_form()
+    else:
+        tabs = _phase_tabs(phase, topic.name, topic.ruleset)
+        panel = _topic_identity(topic) + _phase_panel(store, topic, phase)
+    body = (
+        '<section class="panel">\n'
+        "<h2>Build a unit</h2>\n"
+        f"{tabs}"
+        f"{panel}"
+        "</section>\n"
+    )
+    return render_shell(title="Build a unit", current="build", body=body)
+
+
+def submit_build(store: CuratedStore, fields: dict[str, list[str]]) -> str:
+    name = _first(fields, "name")
+    ruleset = _first(fields, "ruleset")
+    if _first(fields, "remove"):
+        remove_topic(store, name, ruleset)
+        return "/build"
+    topic = open_topic(store, name, ruleset)
+    if topic is None:
+        return "/build"
+    _ensure_unit(store, topic.name, topic.ruleset)
+    return _phase_href("briefing", topic.name, topic.ruleset)
+
+
+add_screen(Screen("build", "/build", "", get=render_build, post=submit_build))
