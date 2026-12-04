@@ -1,4 +1,4 @@
-"""Build a unit: phase tabs, an open topic, and the briefing memo."""
+"""Build a unit: phase tabs, an open topic, the briefing memo, and the finder."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from coach_app.briefing import brief_topic
 from coach_app.store import CuratedStore, Topic
 from coach_app.topics import open_topic, remove_topic
 from coach_app.ui_briefing import _STYLE, _advisor, _memo
+from coach_app.ui_finder import catalog_browser
 from coach_app.ui_topics import _ensure_unit
 
 _PHASES = (
@@ -123,13 +124,20 @@ def _briefing_panel(store: CuratedStore, topic: Topic) -> str:
     return f"<style>{_STYLE}</style>\n" + _memo(store, topic, memo)
 
 
-def _phase_panel(store: CuratedStore, topic: Topic, phase: str) -> str:
+def _phase_panel(app, topic: Topic, phase: str) -> str:
+    store = app.store
     if phase == "briefing":
         return _briefing_panel(store, topic)
+    if phase == "finder":
+        return catalog_browser(
+            app,
+            hidden={"next": _phase_href("finder", topic.name, topic.ruleset)},
+        )
     return f'<section id="{html.escape(phase, quote=True)}"></section>\n'
 
 
-def render_build(store: CuratedStore, fields: dict[str, list[str]]) -> str:
+def render_build(app, fields: dict[str, list[str]]) -> str:
+    store = app.store
     phase = _selected_phase(fields)
     topic = store.topic(_first(fields, "name"), _first(fields, "ruleset"))
     if topic is None:
@@ -137,7 +145,7 @@ def render_build(store: CuratedStore, fields: dict[str, list[str]]) -> str:
         panel = _open_form()
     else:
         tabs = _phase_tabs(phase, topic.name, topic.ruleset)
-        panel = _topic_identity(topic) + _phase_panel(store, topic, phase)
+        panel = _topic_identity(topic) + _phase_panel(app, topic, phase)
     body = (
         '<section class="panel">\n'
         "<h2>Build a unit</h2>\n"

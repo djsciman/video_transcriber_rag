@@ -45,6 +45,7 @@ _STYLE = """
   margin: 0.35rem 0;
   background: #fff;
 }
+[role="treeitem"]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cite { border-style: dashed; }
 .xref { color: var(--muted); font-size: 0.8rem; margin: 0.2rem 0 0; }
 .count { color: var(--muted); font-size: 0.78rem; }
@@ -52,9 +53,17 @@ _STYLE = """
 """
 
 
-def get_finder(app) -> str:
+class _Target:
+    def __init__(self, action: str = "/finder", hidden: dict[str, str] | None = None) -> None:
+        self.action = action
+        self.hidden = hidden or {}
+
+
+def catalog_browser(app, hidden: dict[str, str] | None = None) -> str:
+    """Hierarchy browse, dimensional search, and catalog edits."""
     store = app.store
     walk = app.finder_walk
+    target = _Target(hidden=hidden)
     starts = store.browse_hierarchy()
     types = store.browse_hierarchy(walk["start"]) if walk["start"] else ()
     ends = (
@@ -68,21 +77,27 @@ def get_finder(app) -> str:
         citation for citation in store.citations() if not citation.named_move_id
     )
     systems = tuple(node for node in store.enrichment_nodes() if node.kind == "system")
-    body = (
+    return (
         _STYLE
-        + _search_panel(walk)
+        + _search_panel(walk, target)
         + _search_results(hits)
+        + '<div id="catalog-tree" role="tree" aria-label="Catalog">\n'
         + '<div class="finder-layout">\n'
-        + _starts_panel(starts, walk)
-        + _types_panel(types, walk)
-        + _ends_panel(ends, walk)
+        + _starts_panel(starts, walk, target)
+        + _types_panel(types, walk, target)
+        + _ends_panel(ends, walk, target)
         + _leaves_panel(leaves, walk)
+        + "</div>\n"
+        + _NODE_KEYS
         + "</div>\n"
         + _systems_panel(store, systems)
         + _uncategorized_panel(uncategorized)
-        + _organize_panel(walk)
+        + _organize_panel(walk, target)
     )
-    return render_shell(title="Finder", current="finder", body=body)
+
+
+def get_finder(app) -> str:
+    return render_shell(title="Finder", current="finder", body=catalog_browser(app))
 
 
 def post_finder(app, fields: dict[str, list[str]]) -> str:
@@ -121,6 +136,17 @@ def post_finder(app, fields: dict[str, list[str]]) -> str:
         node_id = _field(fields, "node_id")
         if node_id:
             store.delete_enrichment_node(node_id)
+    return _return_path(fields)
+
+
+def _return_path(fields: dict[str, list[str]]) -> str:
+    target = _field(fields, "next")
+    if (
+        target.startswith("/build")
+        and not target.startswith("//")
+        and "://" not in target
+    ):
+        return target
     return "/finder"
 
 
@@ -222,7 +248,65 @@ def _named_moves(store: CuratedStore, start: str, type_of_move: str, end: str):
     )
 
 
-def _search_panel(walk: dict[str, str]) -> str:
+_NODE_KEYS = """
+<script>
+(function () {
+  var tree = document.getElementById("catalog-tree");
+  if (!tree) return;
+  var items = Array.prototype.slice.call(tree.querySelectorAll('[role="treeitem"]'));
+  items.forEach(function (item, index) {
+    item.tabIndex = index === 0 ? 0 : -1;
+  });
+  function applyNode(item) {
+    var id = item.getAttribute("data-node-id") || "";
+    ["rename-id", "move-id", "delete-id"].forEach(function (field) {
+      var input = document.getElementById(field);
+      if (input) input.value = id;
+    });
+  }
+  function editControl() {
+    var panel = document.getElementById("organize");
+    if (!panel) return null;
+    return panel.querySelector("select, textarea, button, input:not([type=hidden])");
+  }
+  tree.addEventListener("keydown", function (event) {
+    var index = items.indexOf(document.activeElement);
+    if (index < 0) return;
+    var key = event.key;
+    var next = null;
+    if (key === "ArrowDown" || key === "ArrowRight") {
+      next = items[(index + 1) % items.length];
+    } else if (key === "ArrowUp" || key === "ArrowLeft") {
+      next = items[(index - 1 + items.length) % items.length];
+    } else if (key === "Tab" && !event.shiftKey) {
+      applyNode(items[index]);
+      var control = editControl();
+      if (!control) return;
+      event.preventDefault();
+      control.focus();
+      return;
+    }
+    if (!next) return;
+    event.preventDefault();
+    items[index].tabIndex = -1;
+    next.tabIndex = 0;
+    applyNode(next);
+    next.focus();
+  });
+})();
+</script>
+"""
+
+
+def _hidden_markup(target: _Target) -> str:
+    return "".join(
+        f'<input type="hidden" name="{html.escape(key, quote=True)}" '
+        f'value="{html.escape(value, quote=True)}">'
+        for key, value in target.hidden.items()
+    )
+
+
+def _search_panel(walk: dict[str, str], target: _Target) -> str:
     dims = (
         ("position", "Position"),
         ("sweep", "Type / sweep"),
@@ -241,8 +325,9 @@ def _search_panel(walk: dict[str, str]) -> str:
     return (
         '<section class="panel" id="search-panel">\n'
         "<h2>Search</h2>\n"
-        '<form id="search" method="post" action="/finder">\n'
+        f'<form id="search" method="post" action="{html.escape(target.action, quote=True)}">\n'
         '<input type="hidden" name="action" value="search">\n'
+        + _hidden_markup(target)
         + "".join(inputs)
         + '<button type="submit">Search</button>\n'
         "</form>\n"
@@ -272,7 +357,9 @@ def _search_results(hits: tuple[EnrichmentNode, ...]) -> str:
     )
 
 
-def _starts_panel(starts: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> str:
+def _starts_panel(
+    starts: tuple[EnrichmentNode, ...], walk: dict[str, str], target: _Target
+) -> str:
     grouped: dict[str, list[EnrichmentNode]] = {}
     for node in starts:
         grouped.setdefault(node.family or "other", []).append(node)
@@ -289,6 +376,8 @@ def _starts_panel(starts: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> s
                     fields={"start": node.id},
                     label=node.name,
                     selected=walk["start"] == node.id,
+                    node_id=node.id,
+                    target=target,
                 )
             )
     return (
@@ -299,7 +388,9 @@ def _starts_panel(starts: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> s
     )
 
 
-def _types_panel(types: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> str:
+def _types_panel(
+    types: tuple[EnrichmentNode, ...], walk: dict[str, str], target: _Target
+) -> str:
     if not walk["start"]:
         body = '<p class="xref">Pick a starting position.</p>'
     else:
@@ -310,6 +401,8 @@ def _types_panel(types: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> str
                 fields={"type_of_move": node.id},
                 label=node.name,
                 selected=walk["type_of_move"] == node.id,
+                node_id=node.id,
+                target=target,
             )
             for node in types
         )
@@ -321,7 +414,9 @@ def _types_panel(types: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> str
     )
 
 
-def _ends_panel(ends: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> str:
+def _ends_panel(
+    ends: tuple[EnrichmentNode, ...], walk: dict[str, str], target: _Target
+) -> str:
     if not walk["type_of_move"]:
         body = '<p class="xref">Pick a type of move.</p>'
     else:
@@ -333,6 +428,8 @@ def _ends_panel(ends: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> str:
                 label=node.name,
                 selected=walk["end"] == node.id,
                 extra=node.kind,
+                node_id=node.id,
+                target=target,
             )
             for node in ends
         )
@@ -361,7 +458,9 @@ def _leaves_panel(leaves: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> s
                 else ""
             )
             cards.append(
-                '<div class="leaf">'
+                '<div class="leaf" role="treeitem" tabindex="0" '
+                f'data-node-id="{html.escape(node.id, quote=True)}" '
+                'aria-controls="organize">'
                 f'<div class="name">{html.escape(node.name)} '
                 f'<span class="count">{html.escape(node.ruleset or "both")}</span></div>'
                 f"{aliases}{refs}"
@@ -422,15 +521,18 @@ def _uncategorized_panel(citations) -> str:
     )
 
 
-def _organize_panel(walk: dict[str, str]) -> str:
+def _organize_panel(walk: dict[str, str], target: _Target) -> str:
     start = html.escape(walk["start"], quote=True)
     move = html.escape(walk["type_of_move"], quote=True)
     end = html.escape(walk["end"], quote=True)
+    action = html.escape(target.action, quote=True)
+    hidden = _hidden_markup(target)
     return (
         '<section class="panel" id="organize">\n'
         "<h2>Organize</h2>\n"
-        '<form id="add" method="post" action="/finder">\n'
+        f'<form id="add" method="post" action="{action}">\n'
         '<input type="hidden" name="action" value="add">\n'
+        f"{hidden}"
         '<label for="add-kind">Kind</label>\n'
         '<select id="add-kind" name="kind">\n'
         '<option value="position">Position</option>\n'
@@ -455,16 +557,18 @@ def _organize_panel(walk: dict[str, str]) -> str:
         '<input id="add-ruleset" name="ruleset" type="text" value="both">\n'
         '<button type="submit">Add</button>\n'
         "</form>\n"
-        '<form id="rename" method="post" action="/finder">\n'
+        f'<form id="rename" method="post" action="{action}">\n'
         '<input type="hidden" name="action" value="rename">\n'
+        f"{hidden}"
         '<label for="rename-id">Node</label>\n'
         '<input id="rename-id" name="node_id" type="text">\n'
         '<label for="rename-name">New name</label>\n'
         '<input id="rename-name" name="name" type="text">\n'
         '<button type="submit">Rename</button>\n'
         "</form>\n"
-        '<form id="move" method="post" action="/finder">\n'
+        f'<form id="move" method="post" action="{action}">\n'
         '<input type="hidden" name="action" value="move">\n'
+        f"{hidden}"
         '<label for="move-id">Named move</label>\n'
         '<input id="move-id" name="node_id" type="text">\n'
         '<label for="move-start">Start</label>\n'
@@ -475,8 +579,9 @@ def _organize_panel(walk: dict[str, str]) -> str:
         f'<input id="move-end" name="end_id" type="text" value="{end}">\n'
         '<button type="submit">Move named move</button>\n'
         "</form>\n"
-        '<form id="delete" method="post" action="/finder">\n'
+        f'<form id="delete" method="post" action="{action}">\n'
         '<input type="hidden" name="action" value="delete">\n'
+        f"{hidden}"
         '<label for="delete-id">Node</label>\n'
         '<input id="delete-id" name="node_id" type="text">\n'
         '<button type="submit">Delete</button>\n'
@@ -492,6 +597,8 @@ def _select_row(
     fields: dict[str, str],
     label: str,
     selected: bool,
+    node_id: str,
+    target: _Target,
     extra: str = "",
 ) -> str:
     hidden = [
@@ -508,9 +615,12 @@ def _select_row(
     on = " on" if selected else ""
     return (
         f'<form id="{html.escape(form_id, quote=True)}" class="row-form" '
-        'method="post" action="/finder">'
+        f'method="post" action="{html.escape(target.action, quote=True)}">'
         + "".join(hidden)
-        + f'<button type="submit" class="row{on}">{html.escape(label)}{count}</button>'
+        + _hidden_markup(target)
+        + f'<button type="submit" class="row{on}" role="treeitem" tabindex="0" '
+        f'data-node-id="{html.escape(node_id, quote=True)}" '
+        f'aria-controls="organize">{html.escape(label)}{count}</button>'
         "</form>"
     )
 
