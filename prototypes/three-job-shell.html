@@ -182,8 +182,26 @@
       to { opacity: 0.38; }
     }
     .sheet .foot { margin-top: auto; padding-top: 0.6rem; }
+    .sheet.sheet-out { animation: sheet-out 220ms ease-in forwards; pointer-events: none; }
+    .underlay.undim { animation: undim 220ms ease-in forwards; }
+    @keyframes sheet-out {
+      from { transform: translateX(0); }
+      to { transform: translateX(100%); }
+    }
+    @keyframes undim {
+      from { opacity: 0.38; }
+      to { opacity: 1; }
+    }
+    .sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }
+    button.back {
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid var(--ink);
+      min-width: 72px;
+    }
+    .chassis.list-only { grid-template-columns: 220px 1fr; }
     @media (prefers-reduced-motion: reduce) {
-      .sheet.sheet-in, .underlay.dim-in { animation: none; }
+      .sheet.sheet-in, .sheet.sheet-out, .underlay.dim-in, .underlay.undim { animation: none; }
     }
     .stack-shell { display: flex; flex-direction: column; min-height: 640px; }
     .return-bar, .flow-bar {
@@ -294,7 +312,7 @@
     <details class="proto" open>
       <summary>Question — how the three-job shell is arranged</summary>
       <p>A Rail and stage: jobs live in a left rail. Settings sits under a rule at the foot of the rail, not as a fourth job. An inner flow replaces the stage. The rail keeps the outer job.</p>
-      <p>B Bar and sheet: jobs are underline tabs in a top bar. Settings stays a button at the far right. Sections inside a job are underline tabs too. A nested job slides in from the right. The job underneath stays visible and drops to 38% opacity until you close the nested job.</p>
+      <p>B Bar and sheet: jobs are underline tabs in a top bar. Settings stays a button at the far right. Sections inside a job are underline tabs too. Accept and Curate details slide in from the right over the dimmed screen. Save and Accept from the Accept list slides out to that list. Save and Accept from Curate or Build loads Curate in the same window, with no new slide. Save placement then slides out to the queue or the unit. Back closes the window and does not save.</p>
       <p>C Return stack: the work is the page. Jobs hide in a Jobs menu, with Settings below a divider in that menu. An inner flow adds a second bar. Guidance sits between the bars.</p>
     </details>
     <div class="proto scenarios" id="scenarios">
@@ -353,6 +371,8 @@
       indexPath: "local extracted index",
       returnSnap: null,
       animateSheet: false,
+      holdRender: false,
+      chained: false,
       lastChanged: "Opened Accept home."
     };
 
@@ -418,14 +438,14 @@
     function legalize() {
       if (state.outer === "accept" && state.flow && state.flow !== "accept") {
         state.flow = null;
+        state.returnSnap = null;
         state.lastChanged = "Accept home does not open Hop catalog or Systems.";
       }
-      if (state.outer === "accept") state.flow = null;
     }
     function snapshot() {
-      var label = outerName();
-      if (state.outer === "build") label = "Tight waist · " + phaseLabel() + " · " + lesson().title;
-      else label = outerName() + " · " + row().title;
+      var label = "Accept list";
+      if (state.outer === "build") label = "Tight waist · " + phaseLabel();
+      else if (state.outer === "curate") label = "Curate queue";
       state.returnSnap = {
         outer: state.outer,
         phase: state.phase,
@@ -444,8 +464,45 @@
       if (!state.flow) snapshot();
       state.flow = name;
       state.menu = false;
+      state.banner = "";
+      state.chained = false;
       state.animateSheet = true;
       state.lastChanged = "Opened " + flowName() + " on this screen. Returns to " + returnText() + ".";
+    }
+    function slideOut(done) {
+      state.holdRender = true;
+      var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      var sheet = document.querySelector("#app .sheet");
+      if (reduce || !sheet) {
+        state.holdRender = false;
+        done();
+        return;
+      }
+      sheet.classList.remove("sheet-in");
+      sheet.classList.add("sheet-out");
+      var under = document.querySelector("#app .underlay");
+      if (under) {
+        under.classList.remove("dim-in");
+        under.classList.add("undim");
+      }
+      var finished = false;
+      function finish() {
+        if (finished) return;
+        finished = true;
+        state.holdRender = false;
+        done();
+      }
+      sheet.addEventListener("animationend", finish);
+      setTimeout(finish, 320);
+    }
+    function requestLeave(msg) {
+      slideOut(function () {
+        closeFlow();
+        state.banner = msg || "";
+        state.chained = false;
+        state.lastChanged = msg || "Back. No changes saved.";
+        render();
+      });
     }
     function closeFlow() {
       var snap = state.returnSnap;
@@ -460,6 +517,7 @@
       }
       state.flow = null;
       state.returnSnap = null;
+      state.animateSheet = false;
       state.lastChanged = "Closed the inner flow. Back to " + (where || outerName()) + ".";
     }
     function hop(job) {
@@ -514,8 +572,8 @@
       }
     }
     function onSave() {
-      state.next = { text: "Curate this row when you want. The rest of the queue can wait." };
-      state.lastChanged = "Saved " + row().title + ". Still unreviewed. Next step is guidance, not a gate.";
+      state.next = null;
+      state.lastChanged = "Saved " + row().title + " in this window. Nothing was accepted or curated.";
     }
     function onSaveAccept() {
       if (!state.reviewed[state.rowId]) {
@@ -523,8 +581,16 @@
         state.minted[state.rowId] = "c0ffee00-1470-4000-8000-000000000147";
         if (state.unreviewedLabel > 0) state.unreviewedLabel -= 1;
       }
-      state.next = { text: "Curate this row when you want. Other unreviewed rows stay where they are." };
-      state.lastChanged = "Accepted " + row().title + ". Minted a unique identifier. " + countLabel() + " still unreviewed.";
+      state.next = null;
+      var origin = state.returnSnap ? state.returnSnap.outer : state.outer;
+      if (origin === "curate" || origin === "build") {
+        state.flow = "curate";
+        state.animateSheet = false;
+        state.chained = true;
+        state.lastChanged = "Accepted. Curate stays in this window.";
+        return;
+      }
+      requestLeave("Accepted. Back on the list.");
     }
     function takeNext() {
       state.next = null;
@@ -544,51 +610,46 @@
     }
     function openRow(id) {
       state.rowId = id;
+      state.banner = "";
+      state.sitting = false;
       if (state.outer === "build") state.lessonId = id;
-      if (state.outer === "accept") {
-        state.flow = null;
-        state.lastChanged = "Selected " + ROWS[id].title + " on Accept home.";
-        return;
-      }
-      state.sitting = true;
-      if (!state.reviewed[id]) openFlow("accept");
-      else if (state.outer === "build") openFlow("curate");
-      else {
-        state.flow = null;
-        state.lastChanged = "Opened the Curate sitting for " + ROWS[id].title + ".";
-      }
+      if (!state.reviewed[id] || state.outer === "accept") openFlow("accept");
+      else openFlow("curate");
     }
     function act(ds) {
       var name = ds.act;
       if (name === "outer") hop(ds.job);
       else if (name === "flow") openFlow(ds.flow);
-      else if (name === "close-flow") closeFlow();
+      else if (name === "close-flow" || name === "back") {
+        var note = (state.flow === "curate" && state.chained) ? "Back. Placement was not saved. The Accept stands." : "";
+        requestLeave(note);
+      }
       else if (name === "phase") { state.phase = ds.phase; state.lastChanged = "Build phase: " + phaseLabel() + "."; }
       else if (name === "draft") { state.draftMode = ds.mode; state.lastChanged = "Draft is in " + state.draftMode + "."; }
       else if (name === "tab") {
-        state.curateTab = ds.tab;
         state.sitting = false;
-        state.returnSnap = null;
-        if (ds.tab === "systems" || ds.tab === "catalog") {
+        if (ds.tab === "queue") {
+          if (state.returnSnap) requestLeave("");
+          else {
+            state.curateTab = "queue";
+            state.flow = null;
+            state.lastChanged = "Curate tab: Techniques/Concepts.";
+          }
+        } else if (state.flow && state.returnSnap) {
+          state.curateTab = "queue";
           state.flow = ds.tab;
-          state.lastChanged = "Curate · " + flowName() + ". Still Curate, not a new home job.";
+          state.animateSheet = true;
+          state.chained = false;
+          state.lastChanged = "Opened " + flowName() + ".";
         } else {
-          state.flow = null;
-          state.lastChanged = "Curate tab: Techniques/Concepts.";
+          state.curateTab = "queue";
+          openFlow(ds.tab);
         }
       }
       else if (name === "saved-sub") {
         var msg = state.flow === "catalog" ? "Hop catalog saved." : state.flow === "systems" ? "System saved." : "Curated.";
-        if (state.returnSnap) {
-          closeFlow();
-          state.lastChanged = msg + " " + state.lastChanged;
-        } else {
-          state.curateTab = "queue";
-          state.flow = null;
-          state.sitting = false;
-          state.banner = msg + " Back on the queue.";
-          state.lastChanged = state.banner;
-        }
+        var backTo = returnText() || "the queue";
+        requestLeave(msg + " Back to " + backTo + ".");
       }
       else if (name === "open-row") openRow(ds.row);
       else if (name === "save") onSave();
@@ -606,20 +667,28 @@
         state.lastChanged = "Returned to the same Curate queue.";
       }
       legalize();
-      render();
+      if (!state.holdRender) render();
     }
 
     function chips() {
-      var inner = state.flow ? '<span class="chip inner">' + esc(flowName()) + '</span>' : '';
+      var innerLabel = state.flow ? flowName() : "";
+      var inner = innerLabel && innerLabel !== outerName() ? '<span class="chip inner">' + esc(innerLabel) + '</span>' : '';
       return '<p class="signals" data-outer="' + esc(state.outer) + '" data-flow="' + esc(state.flow || "") + '"><span class="chip">' + esc(outerName()) + '</span>' + inner + '</p>';
     }
     function nextHtml() {
       if (!state.next) return "";
       return '<div class="next"><p>Next step, guidance only. ' + esc(state.next.text) + '</p><button type="button" data-act="take-next">Curate this row</button><button type="button" data-act="dismiss-next">Not now</button></div>';
     }
-    function closeBtn() {
+    function backBtn() {
       if (!state.flow || !state.returnSnap) return "";
-      return '<button type="button" data-act="close-flow">Close</button>';
+      return '<button type="button" class="back" data-act="back">Back</button>';
+    }
+    function stepHint() {
+      var origin = state.returnSnap ? state.returnSnap.outer : state.outer;
+      if (state.flow === "accept" && (origin === "curate" || origin === "build")) return "Save and Accept keeps this window open and loads Curate.";
+      if (state.flow === "accept") return "Save and Accept closes this window and returns to the list.";
+      if (state.flow === "curate") return "Save placement closes this window and returns to " + returnText() + ".";
+      return "Save closes this window and returns to " + returnText() + ".";
     }
     function returnLine() {
       if (!state.flow || !state.returnSnap) return "";
@@ -649,6 +718,7 @@
         '<p><label>Start occupancy <select aria-label="Start occupancy"><option>bottom</option><option>top</option><option>neutral</option></select></label></p>' +
         '<p class="helper">Hop fields use Hop catalog values. A starred corpus value stays one extra choice until Accept.</p>' +
         '<p><button type="button" data-act="save">Save</button> <button type="button" data-act="save-accept">Save and Accept</button></p>' +
+        '<p class="helper">' + esc(stepHint()) + '</p>' +
         '<p><label><input type="checkbox" data-act="writeback"' + (state.writeBack ? ' checked' : '') + ' /> Write the correction back to the corpus</label></p>' +
         '<p><button type="button">Play from the first showing</button></p></section>';
     }
@@ -664,14 +734,16 @@
         '<p>Named-move link. Top matches, then search.</p>' + sug +
         '<p><input aria-label="Search named moves" placeholder="Search named moves" /></p>' +
         '<p class="helper">One named-move link, one or more systems with no named move, or neither. Neither stays off lessons.</p>' +
-        '<p><button type="button" data-act="saved-sub">Save placement</button></p></section>';
+        (state.chained ? '<p class="helper">Accepted. Curate is the next step in this same window.</p>' : '') +
+        '<p><button type="button" data-act="saved-sub">Save placement</button></p>' +
+        '<p class="helper">' + esc(stepHint()) + '</p></section>';
     }
     function systemsEditor() {
       return '<section class="sitting"><h2 class="kicker">Systems</h2>' +
         '<p class="helper">A system needs a name and at least two named moves. An unreviewed member is Accepted, then Curated onto a named move, before it joins.</p>' +
         '<p><label>Name <input aria-label="System name" value="Tight waist trilemma" /></label></p>' +
         '<p>Members: Hip bump sweep, Old school sweep.</p>' +
-        '<p><button type="button" data-act="saved-sub">Save system</button></p></section>';
+        '<p><button type="button" data-act="saved-sub">Save system</button></p><p class="helper">' + esc(stepHint()) + '</p></section>';
     }
     function catalogEditor() {
       return '<section class="sitting"><h2 class="kicker">Hop catalog</h2>' +
@@ -680,7 +752,7 @@
         '<p><label>Type of move <input aria-label="Type of move" value="sweep" /></label></p>' +
         '<p><label>End <input aria-label="End position" value="closed guard" /></label></p>' +
         '<p><label>Named move <input aria-label="Named move" value="Hip bump sweep" /></label></p>' +
-        '<p><button type="button" data-act="saved-sub">Save hop catalog</button></p></section>';
+        '<p><button type="button" data-act="saved-sub">Save hop catalog</button></p><p class="helper">' + esc(stepHint()) + '</p></section>';
     }
     function queueRows() {
       var ids = ["hip", "reshoot", "elbow"].filter(function (id) {
@@ -697,12 +769,13 @@
       }).join("");
     }
     function acceptHome() {
-      return '<div class="chassis"><section class="look"><h2 class="kicker">Look for</h2>' +
+      return '<div class="chassis list-only"><section class="look"><h2 class="kicker">Look for</h2>' +
         '<p><input id="q" aria-label="Look for" placeholder="Keyword, sentence, or hop" value="' + esc(state.query) + '" /></p>' +
         '<p class="helper">Browse hops, a keyword, or a sentence. Volume is a filter. ' + countLabel() + ' still unreviewed.</p></section>' +
-        '<section class="queue"><h2 class="kicker">Matching</h2>' + queueRows() +
-        '<p class="helper">Showing a sample of the queue. Build a unit is available anyway.</p></section>' +
-        '<div>' + acceptEditor() + '</div></div>';
+        '<section class="queue"><h2 class="kicker">Matching</h2>' +
+        (state.banner ? '<p class="chip">' + esc(state.banner) + '</p>' : '') +
+        queueRows() +
+        '<p class="helper">Open a row to Accept it. Saving that Accept returns to this list.</p></section></div>';
     }
     function curateHome() {
       function tab(id, label) {
@@ -763,7 +836,9 @@
         body = '<section class="pages"><div class="sheet-page"><p class="kicker">Landscape</p><p>Canvas. 0.5 in margins.</p></div>' +
           '<div class="sheet-page"><p class="kicker">Portrait</p><p>Class 1 card. Split on Class.</p></div></section>';
       }
-      return '<div class="tabs" role="tablist" aria-label="Build a unit">' + phases + '</div><p class="helper">Tight waist · gi · ' + countLabel() + ' still unreviewed elsewhere. This unit does not wait for them.</p>' + lessonBtns + body;
+      return '<div class="tabs" role="tablist" aria-label="Build a unit">' + phases + '</div>' +
+        (state.banner ? '<p class="chip">' + esc(state.banner) + '</p>' : '') +
+        '<p class="helper">Tight waist · gi · ' + countLabel() + ' still unreviewed elsewhere. This unit does not wait for them.</p>' + lessonBtns + body;
     }
     function outerBody() {
       if (state.outer === "accept") return acceptHome();
@@ -786,9 +861,12 @@
     }
 
     function variantA() {
+      var head = state.returnSnap
+        ? '<div class="sheet-head">' + backBtn() + '<div>' + chips() + '</div></div><p class="helper">Back closes this window and does not save.</p>' + returnLine()
+        : "";
       return '<div class="proposed rail-shell" data-variant="A"><nav class="rail" aria-label="Jobs">' +
         jobButtons() + backlog() + '<div class="spacer"></div><div class="settings">' + settingsBtn() + '</div></nav>' +
-        '<div class="stage"><div class="signals-row">' + chips() + ' ' + closeBtn() + '</div>' + returnLine() +
+        '<div class="stage">' + head +
         '<div class="between">' + nextHtml() + '</div>' + stageInner() + '</div></div>';
     }
     function variantB() {
@@ -797,7 +875,7 @@
         var enter = state.animateSheet ? " sheet-in" : "";
         var dim = state.animateSheet ? " dim-in" : "";
         body = '<div class="sheet-wrap"><div class="underlay' + dim + '" inert><div class="stage">' + outerBody() + '</div></div>' +
-          '<div class="sheet' + enter + '"><div>' + chips() + ' ' + closeBtn() + '</div>' + returnLine() + stageInner() +
+          '<div class="sheet' + enter + '"><div class="sheet-head">' + backBtn() + '<div>' + chips() + '</div></div><p class="helper">Back closes this window and does not save.</p>' + returnLine() + stageInner() +
           '<div class="foot">' + nextHtml() + '</div></div></div>';
       } else {
         body = '<div class="stage">' + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>';
@@ -807,7 +885,7 @@
     }
     function variantC() {
       var pop = state.menu ? '<div class="jobs-pop" role="menu">' + jobButtons() + '<hr />' + settingsBtn() + '</div>' : '';
-      var flowBar = state.flow ? '<div class="flow-bar"><h2>' + esc(flowName()) + '</h2>' + chips() + closeBtn() + '</div>' : '';
+      var flowBar = state.flow ? '<div class="flow-bar"><h2>' + esc(flowName()) + '</h2>' + backBtn() + chips() + '</div>' : '';
       var between = '<div class="between">' + nextHtml() + '</div>';
       return '<div class="proposed stack-shell" data-variant="C"><div class="return-bar"><h1>' + esc(state.flow ? (returnText() || outerName()) : outerName()) + '</h1>' +
         '<div class="jobs-menu"><button type="button" data-act="menu" aria-expanded="' + (state.menu ? "true" : "false") + '">Jobs</button>' + pop + '</div></div>' +
@@ -888,7 +966,7 @@
       if (e.key === "Escape") {
         if (state.settings) act({ act: "close-settings" });
         else if (state.menu) { state.menu = false; render(); }
-        else if (state.flow) act({ act: "close-flow" });
+        else if (state.flow) act({ act: "back" });
       }
     });
     var pendingReplay = [];
@@ -910,6 +988,9 @@
       else if (step === "hop-build") act({ act: "outer", job: "build" });
       else if (step === "hop-accept") act({ act: "outer", job: "accept" });
       else if (step === "open-reshoot") act({ act: "open-row", row: "reshoot" });
+      else if (step === "open-hip") act({ act: "open-row", row: "hip" });
+      else if (step === "back") act({ act: "back" });
+      else if (step === "saved-sub") act({ act: "saved-sub" });
     });
   </script>
 </body>
