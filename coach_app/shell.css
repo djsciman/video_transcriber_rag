@@ -50,6 +50,59 @@ header .meta { max-width: 78ch; margin: 0; }
   margin-top: 0.8rem;
   background: var(--ground);
   border-bottom: 1px solid var(--line);
+  opacity: 1;
+}
+.sheet-behind {
+  opacity: 0.38;
+  pointer-events: none;
+}
+.accept-frame { position: relative; min-height: 32rem; }
+.detail-window {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(36rem, 100%);
+  z-index: 2;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  padding: 1rem 1.1rem;
+  overflow: auto;
+  transform: none;
+}
+textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.35rem 0.55rem;
+  width: 100%;
+  min-height: 6rem;
+}
+.detail-window.is-open {
+  animation-name: detail-in;
+  animation-duration: 220ms;
+}
+.detail-window.is-leaving {
+  animation-name: detail-out;
+  animation-duration: 220ms;
+}
+@keyframes detail-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@keyframes detail-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .detail-window,
+  .detail-window.is-open,
+  .detail-window.is-leaving {
+    animation: none;
+    transform: none;
+  }
 }
 .job-tabs { display: flex; align-items: stretch; }
 .job-tabs a {

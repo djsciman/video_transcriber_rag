@@ -134,12 +134,20 @@ def render_home(store: CuratedStore) -> str:
     return render_shell(title="Coach advising", current="home", body=body)
 
 
-def render_accept(store: CuratedStore) -> str:
+def render_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
+    from coach_app.ui_accept import accept_body
+
     return render_shell(
         title="Accept",
         current="accept",
-        body='<section class="panel"><h2>Accept</h2></section>',
+        body=accept_body(fields, embedder=app.embedder),
     )
+
+
+def post_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
+    from coach_app.ui_accept import post_accept as write_accept
+
+    return write_accept(fields, embedder=app.embedder)
 
 
 def render_build(store: CuratedStore) -> str:
@@ -220,7 +228,7 @@ def _call_get(screen: Screen, app: "CoachApp", fields: dict[str, list[str]]) -> 
 
 
 add_screen(Screen("home", "/", "Home", get=render_home))
-add_screen(Screen("accept", "/accept", "", get=render_accept))
+add_screen(Screen("accept", "/accept", "", get=render_accept, post=post_accept))
 add_screen(Screen("build", "/build", "", get=render_build))
 add_screen(Screen("settings", "/settings", "", post=save_settings))
 import coach_app.ui_topics
@@ -237,7 +245,14 @@ import coach_app.ui_print
 class CoachApp:
     """Serve the coach screens against one curated store on localhost."""
 
-    def __init__(self, location, host: str = "127.0.0.1", port: int = 0) -> None:
+    def __init__(
+        self,
+        location,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        *,
+        embedder=None,
+    ) -> None:
         self.location = Path(location)
         self.store = CuratedStore.open(self.location)
         self.finder_walk = {
@@ -264,6 +279,7 @@ class CoachApp:
         self.curate: dict = {}
         self.design_ui: dict = {}
         self.sheet_ui: dict = {}
+        self.embedder = embedder
         self.wsgi = _flask_app(self)
         self.httpd = make_coach_server(self.wsgi, host, port)
         self._thread: Thread | None = None
