@@ -5,9 +5,13 @@ from __future__ import annotations
 import json
 from html import escape
 from pathlib import Path
+from urllib.parse import urlencode
 
 from coach_app.app import Screen, add_screen, render_shell
 from coach_app.cleanup import cleanup_volume
+from coach_app.enrichment import suggest_named_moves
+from coach_app.extracted_index import ExtractedIndex
+from coach_app.settings import extracted_index_path
 from coach_app.statements import StatementDrafter, propose_statements
 from coach_app.store import Citation, CuratedStore, Showing
 from coach_app.topics import OTHER_RULESET_CAVEAT, mark_other_ruleset_showing
@@ -77,7 +81,7 @@ def post_curate(app, fields: dict[str, list[str]]) -> str:
         _remove_accepted(store, fields)
     elif action == "mark":
         _mark_aside(store, fields)
-    return "/curate"
+    return "/curate/volume"
 
 
 def _load(app, store: CuratedStore, fields: dict[str, list[str]]) -> None:
@@ -185,7 +189,7 @@ def _picker(session: dict) -> str:
     return (
         '<section class="panel" id="pick-volume">\n'
         "<h2>Pick a volume</h2>\n"
-        '<form method="post" action="/curate">\n'
+        '<form method="post" action="/curate/volume">\n'
         '<input type="hidden" name="action" value="load">\n'
         '<label for="volume_path">Volume JSON</label>\n'
         f'<input id="volume_path" name="volume_path" type="text" value="{volume_path}">\n'
@@ -304,7 +308,7 @@ def _proposal_card(
         f'<div class="cite-meta">{escape(meta)}</div>\n'
         f"{play}\n"
         f"{_steps(bullets)}\n"
-        '<form method="post" action="/curate">\n'
+        '<form method="post" action="/curate/volume">\n'
         f'<input type="hidden" name="proposal" value="{payload}">\n'
         f'<input type="hidden" name="instructor" value="{escape(instructor, quote=True)}">\n'
         f'<input type="hidden" name="instructional" value="{escape(instructional, quote=True)}">\n'
@@ -361,7 +365,7 @@ def _accepted_card(store: CuratedStore, citation: Citation) -> str:
         f'<div class="cite-meta">{escape(meta)}</div>\n'
         f"{play}\n"
         f"{_steps(bullets)}\n"
-        '<form method="post" action="/curate">\n'
+        '<form method="post" action="/curate/volume">\n'
         f'<input type="hidden" name="citation_id" value="{escape(citation.id, quote=True)}">\n'
         '<label>Move name</label>\n'
         f'<input name="movement" type="text" value="{escape(citation.movement, quote=True)}">\n'
@@ -388,7 +392,7 @@ def _showing_block(store: CuratedStore, citation: Citation, showing: Showing) ->
     )
     playback_link = showing.playback_link or ""
     mark = (
-        '<form method="post" action="/curate">\n'
+        '<form method="post" action="/curate/volume">\n'
         '<input type="hidden" name="action" value="mark">\n'
         f'<input type="hidden" name="citation_id" value="{escape(citation.id, quote=True)}">\n'
         f'<input type="hidden" name="timestamp" value="{escape(str(showing.timestamp), quote=True)}">\n'
@@ -500,6 +504,670 @@ def _fmt_raw(seconds: float) -> str:
     return str(seconds)
 
 
-add_screen(
-    Screen("curate", "/curate", "", get=render_curate, post=post_curate)
+_FILTERS = (
+    "find",
+    "find_mode",
+    "show",
+    "status",
+    "volume",
+    "named_move",
+    "ruleset",
+    "move_type",
+    "start_occupancy",
+    "start_position",
+    "end_occupancy",
+    "end_position",
+    "instructor",
 )
+_IDENTITY = (
+    "video_file",
+    "chapter_title",
+    "chapter_start",
+    "array_index",
+    "kind",
+)
+_PLACEMENT = ("named_move_id", "named_move_search", "settled", "curated")
+_QUERY_KEYS = _FILTERS + _IDENTITY + _PLACEMENT
+_HOP_FIELDS = (
+    ("named_move", "named_move", "Named move"),
+    ("ruleset", "ruleset", "Ruleset"),
+    ("move_type", "move_type", "Type of move"),
+    ("start_occupancy", "start_occupancy", "Start occupancy"),
+    ("start_position", "start_position", "Start position"),
+    ("end_occupancy", "end_occupancy", "End occupancy"),
+    ("end_position", "end_position", "End position"),
+    ("instructor", "instructor", "Instructor"),
+)
+_SITTING_SCRIPT = """
+(function () {
+  var banner = document.querySelector(".queue-banner");
+  if (banner) window.setTimeout(function () { banner.remove(); }, 4000);
+  var form = document.querySelector(".sitting");
+  if (!form) return;
+  function reduced() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function leaveThen(run) {
+    var panel = document.querySelector(".detail-window");
+    if (!panel || reduced()) {
+      run();
+      return;
+    }
+    panel.classList.remove("is-open");
+    panel.classList.remove("is-settled");
+    panel.classList.add("is-leaving");
+    window.setTimeout(run, 220);
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    var href = form.getAttribute("data-return");
+    if (!href) return;
+    event.preventDefault();
+    leaveThen(function () { window.location.assign(href); });
+  });
+  form.addEventListener("submit", function (event) {
+    var submitter = event.submitter;
+    if (!submitter || !submitter.hasAttribute("data-leave")) return;
+    if (form.getAttribute("data-leaving") === "1" || reduced()) return;
+    event.preventDefault();
+    form.setAttribute("data-leaving", "1");
+    leaveThen(function () { form.requestSubmit(submitter); });
+  });
+})();
+"""
+
+
+def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
+    section = _text(fields, "section")
+    if section == "systems":
+        body = _section_tabs("systems") + '<section class="panel"><h2>Systems</h2></section>'
+        return render_shell(title="Curate", current="curate", body=body)
+    if section == "catalog":
+        body = _section_tabs("catalog") + '<section class="panel"><h2>Hop catalog</h2></section>'
+        return render_shell(title="Curate", current="curate", body=body)
+    index = _open_index(app)
+    try:
+        rows = _matching_rows(index, fields) if index is not None else ()
+        sitting = _find_row(index, fields) if index is not None else None
+        banner = _banner(app.store, index, _text(fields, "curated")) if index is not None else ""
+        choices = _hop_choices(rows)
+    finally:
+        if index is not None:
+            index.close()
+    queue = _queue_section(app.store, fields, rows, sitting=sitting, banner=banner, choices=choices)
+    window = _window(app.store, fields, sitting)
+    body = (
+        _section_tabs("techniques")
+        + '<div class="accept-frame">\n'
+        + queue
+        + window
+        + f"<script>{_SITTING_SCRIPT}</script>\n"
+        + "</div>\n"
+    )
+    return render_shell(title="Curate", current="curate", body=body)
+
+
+def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
+    action = _text(fields, "action")
+    if action == "remove":
+        citation_id = _text(fields, "citation_id")
+        if citation_id:
+            app.store.remove(citation_id)
+        return _query(fields, curated=None, **_cleared_identity())
+    if action == "back":
+        return _query(fields, curated=None, **_cleared_identity())
+    index = _open_index(app)
+    try:
+        row = _find_row(index, fields) if index is not None else None
+        if index is None or row is None:
+            return _query(fields, curated=None, **_cleared_identity())
+        if action == "save" and row.kind == "technique" and row.status != "reviewed":
+            index.save(row, {"technique_steps": _raw(fields, "technique_steps")})
+            return _query(fields, settled="1", curated=None)
+        if action == "save" and row.kind == "concept" and row.status != "reviewed":
+            index.save(row, {"concept": _raw(fields, "concept")})
+            return _query(fields, settled="1", curated=None)
+        if action == "save_and_accept" and row.status != "reviewed":
+            if row.kind == "concept":
+                index.save_and_accept(row, {"concept": _raw(fields, "concept")})
+                return _query(fields, curated=None, **_cleared_identity())
+            index.save_and_accept(row, {"technique_steps": _raw(fields, "technique_steps")})
+            return _query(fields, settled="1", curated=None)
+        if action == "save_placement" and row.kind == "technique" and row.status == "reviewed":
+            if not row.unique_identifier:
+                return _query(fields, settled="1", curated=None)
+            written = app.store.curate(
+                row.unique_identifier,
+                named_move_id=_text(fields, "named_move_id"),
+                coach_notes=_raw(fields, "coach_notes"),
+            )
+            return _query(
+                fields,
+                curated=written.id,
+                **_cleared_identity(),
+                named_move_id=None,
+                named_move_search=None,
+                settled=None,
+            )
+        if action == "save":
+            return _query(fields, settled="1", curated=None)
+        return _query(fields, curated=None, **_cleared_identity())
+    finally:
+        if index is not None:
+            index.close()
+
+
+def _section_tabs(current: str) -> str:
+    items = (
+        ("techniques", "/curate", "Techniques/Concepts"),
+        ("systems", "/curate?section=systems", "Systems"),
+        ("catalog", "/curate?section=catalog", "Hop catalog"),
+    )
+    links = []
+    for key, href, label in items:
+        mark = ' aria-current="page"' if key == current else ""
+        links.append(
+            f'<a role="tab" href="{escape(href, quote=True)}"{mark}>{escape(label)}</a>'
+        )
+    return (
+        '<div class="section-tabs" role="tablist" aria-label="Curate">\n'
+        + "\n".join(links)
+        + "\n</div>\n"
+    )
+
+
+def _queue_section(store, fields, rows, *, sitting, banner, choices) -> str:
+    classes = "panel sheet-behind" if sitting is not None else "panel"
+    inert = " inert" if sitting is not None else ""
+    banner_html = ""
+    if banner:
+        citation_id = _text(fields, "curated")
+        banner_html = (
+            '<div class="queue-banner" role="status">\n'
+            f"<p>{escape(banner)}</p>\n"
+            '<form method="post" action="/curate">\n'
+            f"{_hiddens(fields, _FILTERS)}\n"
+            f'<input type="hidden" name="citation_id" value="{escape(citation_id, quote=True)}">\n'
+            '<button type="submit" name="action" value="remove">Remove</button>\n'
+            "</form>\n"
+            "</div>\n"
+        )
+    return (
+        f'<section class="{classes}" id="curate-queue"{inert}>\n'
+        "<h2>Techniques/Concepts</h2>\n"
+        f"{_find_form(fields)}\n"
+        f"{_filter_row(fields, choices)}\n"
+        f"{banner_html}"
+        f"{_queue(fields, rows)}\n"
+        "</section>\n"
+    )
+
+
+def _find_form(fields) -> str:
+    find = _text(fields, "find")
+    return (
+        '<form class="find-well" method="get" action="/curate">\n'
+        '<h2 class="find-title">Find</h2>\n'
+        f'<input id="find" name="find" type="search" aria-label="Find" value="{escape(find, quote=True)}">\n'
+        f"{_hiddens(fields, ('show', 'status') + tuple(key for key, _attr, _label in _HOP_FIELDS) + ('volume',))}\n"
+        '<button type="submit" name="find_mode" value="words">Words</button>\n'
+        '<button type="submit" name="find_mode" value="sentence">Sentence</button>\n'
+        '<button class="find" type="submit" name="find_mode" value="words">Find</button>\n'
+        "</form>\n"
+    )
+
+
+def _filter_row(fields, choices) -> str:
+    show = _text(fields, "show") or "all"
+    status = _text(fields, "status") or "all"
+    return (
+        '<div class="filter-row">\n'
+        "<div><p>Show</p>"
+        + _filter_link(fields, "All", show="all", on=show == "all")
+        + _filter_link(fields, "Techniques", show="techniques", on=show == "techniques")
+        + _filter_link(fields, "Concepts", show="concepts", on=show == "concepts")
+        + "</div>\n"
+        "<div><p>Status</p>"
+        + _filter_link(fields, "All", status="all", on=status == "all")
+        + _filter_link(fields, "Unreviewed", status="unreviewed", on=status == "unreviewed")
+        + "</div>\n"
+        f"{_chips(fields)}\n"
+        f"{_advanced(fields, choices)}\n"
+        "</div>\n"
+    )
+
+
+def _filter_link(fields, label, *, on, show=None, status=None) -> str:
+    over = {}
+    if show is not None:
+        over["show"] = show
+    if status is not None:
+        over["status"] = status
+    over.update(_cleared_identity())
+    over["named_move_id"] = None
+    over["named_move_search"] = None
+    over["settled"] = None
+    over["curated"] = None
+    mark = ' class="active"' if on else ""
+    href = _query(fields, **over)
+    return f'<a{mark} href="{escape(href, quote=True)}">{escape(label)}</a>'
+
+
+def _chips(fields) -> str:
+    chips = []
+    for key, label in (("volume", "Volume"),) + tuple(
+        (key, hop_label) for key, _attr, hop_label in _HOP_FIELDS
+    ):
+        for value in _values(fields, key):
+            remaining = [item for item in _values(fields, key) if item != value]
+            href = _query(
+                fields,
+                **{
+                    key: remaining,
+                    **_cleared_identity(),
+                    "named_move_id": None,
+                    "named_move_search": None,
+                    "settled": None,
+                    "curated": None,
+                },
+            )
+            chips.append(
+                f'<a href="{escape(href, quote=True)}">{escape(label)}: {escape(value)}</a>'
+            )
+    return '<div class="hop-chips">' + "".join(chips) + "</div>"
+
+
+def _advanced(fields, choices) -> str:
+    blocks = [
+        _select_field("volume", "Volume", choices.get("volume", ()), _values(fields, "volume"))
+    ]
+    for key, _attr, label in _HOP_FIELDS:
+        blocks.append(
+            _select_field(key, label, choices.get(key, ()), _values(fields, key))
+        )
+    hidden = _hiddens(fields, ("find", "find_mode", "show", "status"))
+    return (
+        '<details id="advanced-search">\n'
+        "<summary>Advanced Search</summary>\n"
+        '<form method="get" action="/curate">\n'
+        f"{hidden}\n"
+        + "\n".join(blocks)
+        + '\n<button type="submit">Apply</button>\n'
+        "</form>\n"
+        "</details>\n"
+    )
+
+
+def _select_field(name, label, options, selected) -> str:
+    chosen = set(selected)
+    items = []
+    for value in options:
+        mark = " selected" if value in chosen else ""
+        items.append(
+            f'<option value="{escape(value, quote=True)}"{mark}>{escape(value)}</option>'
+        )
+    return (
+        f'<label>{escape(label)}'
+        f'<select multiple name="{escape(name, quote=True)}">'
+        + "".join(items)
+        + "</select></label>"
+    )
+
+
+def _queue(fields, rows) -> str:
+    if not rows:
+        return '<p class="empty">No matching techniques or concepts.</p>\n<ul class="queue"></ul>'
+    items = []
+    for row in rows:
+        href = _row_href(fields, row)
+        label = row.concept if row.kind == "concept" else (row.named_move or row.chapter_title or "Technique")
+        items.append(
+            "<li>"
+            f'<a href="{escape(href, quote=True)}">{escape(label)}</a>'
+            "</li>"
+        )
+    return '<ul class="queue">\n' + "\n".join(items) + "\n</ul>"
+
+
+def _window(store, fields, row) -> str:
+    if row is None:
+        return ""
+    back = escape(_query(fields, curated=None, **_cleared_identity()), quote=True)
+    settled = _text(fields, "settled") == "1"
+    state = "is-settled" if settled else "is-open"
+    if row.kind == "technique" and row.status == "reviewed":
+        body = _placement(store, fields, row)
+    elif row.status != "reviewed":
+        body = _accept_form(fields, row)
+    else:
+        text = row.concept or row.named_move
+        body = (
+            f'<form class="sitting" method="post" action="/curate" data-return="{back}">\n'
+            '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
+            f"<p>{escape(text)}</p>\n"
+            f"{_hiddens(fields, _FILTERS + _IDENTITY)}\n"
+            "</form>\n"
+        )
+    return (
+        f'<aside class="detail-window {state}" role="dialog" aria-labelledby="sitting-title">\n'
+        f"{body}"
+        "</aside>\n"
+    )
+
+
+def _accept_form(fields, row) -> str:
+    back = escape(_query(fields, curated=None, **_cleared_identity()), quote=True)
+    hidden = _hiddens(fields, _FILTERS + _IDENTITY)
+    if row.kind == "concept":
+        field = (
+            '<label for="concept">Concept</label>\n'
+            f'<textarea id="concept" name="concept">{escape(row.concept)}</textarea>\n'
+        )
+    else:
+        field = (
+            '<label for="technique_steps">Steps</label>\n'
+            f'<textarea id="technique_steps" name="technique_steps">{escape(row.technique_steps)}</textarea>\n'
+        )
+    return (
+        f'<form class="sitting" method="post" action="/curate" data-return="{back}">\n'
+        '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
+        f'<h2 id="sitting-title">{escape(row.named_move or row.concept or "Technique")}</h2>\n'
+        '<p class="next-step">Accept this row here, then Curate.</p>\n'
+        f"{field}"
+        f"{hidden}"
+        '<button type="submit" name="action" value="save">Save</button>\n'
+        '<button type="submit" name="action" value="save_and_accept">Save and Accept</button>\n'
+        "</form>\n"
+    )
+
+
+def _placement(store, fields, row) -> str:
+    back = escape(_query(fields, curated=None, **_cleared_identity()), quote=True)
+    named_moves = tuple(
+        node for node in store.enrichment_nodes() if node.kind == "named move"
+    )
+    suggestions = suggest_named_moves(
+        row.named_move,
+        named_moves,
+        start_occupancy=row.start_occupancy,
+        start_position=row.start_position,
+        move_type=row.move_type,
+    )
+    chosen_id = _text(fields, "named_move_id")
+    chosen = store.enrichment_node(chosen_id) if chosen_id else None
+    suggestion_html = "".join(
+        _suggestion_link(fields, node, score) for score, node in suggestions
+    )
+    search = _text(fields, "named_move_search")
+    hits = _search_named_moves(store, search) if search else ()
+    if search:
+        hit_html = "".join(_hit_link(fields, node) for node in hits) or (
+            '<p class="hint">No named move with that name.</p>'
+        )
+        search_block = f'<div class="named-move-search">{hit_html}</div>'
+    else:
+        search_block = '<p class="hint">The catalog stays closed until you search.</p>'
+    chosen_html = ""
+    if chosen is not None and chosen.kind == "named move":
+        chosen_html = f'<p class="chosen-line">{escape(chosen.name)}</p>\n'
+    hidden = _hiddens(fields, _FILTERS + _IDENTITY + ("settled",))
+    return (
+        f'<form class="sitting" method="post" action="/curate" data-return="{back}">\n'
+        '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
+        f'<h2 id="sitting-title">{escape(row.named_move or "Technique")}</h2>\n'
+        f"<p>{escape(row.technique_steps)}</p>\n"
+        '<p class="field-name">Named move</p>\n'
+        f"{chosen_html}"
+        f'<div class="suggest-row">{suggestion_html}</div>\n'
+        f'<input type="hidden" name="named_move_id" value="{escape(chosen_id, quote=True)}">\n'
+        '<label for="coach_notes">Notes</label>\n'
+        f'<textarea id="coach_notes" name="coach_notes">{escape(_raw(fields, "coach_notes"))}</textarea>\n'
+        f"{hidden}"
+        '<button type="submit" name="action" value="save">Save</button>\n'
+        '<button type="submit" name="action" value="save_placement" data-leave>Save placement</button>\n'
+        "</form>\n"
+        f"{_search_form(fields, search, search_block)}\n"
+    )
+
+
+def _search_form(fields, search: str, search_block: str) -> str:
+    hidden = _hiddens(fields, _FILTERS + _IDENTITY + ("named_move_id", "settled"))
+    return (
+        '<form method="get" action="/curate">\n'
+        f"{hidden}\n"
+        '<input type="search" name="named_move_search" aria-label="Search named moves" '
+        f'placeholder="Search named moves" value="{escape(search, quote=True)}">\n'
+        '<button type="submit">Search</button>\n'
+        f"{search_block}\n"
+        "</form>\n"
+    )
+
+
+def _suggestion_link(fields, node, score) -> str:
+    percent = int(score * 100 + 0.5)
+    href = _query(
+        fields,
+        named_move_id=node.id,
+        named_move_search=None,
+        settled="1",
+        curated=None,
+    )
+    return (
+        f'<a class="named-move-match" href="{escape(href, quote=True)}">'
+        f"{escape(node.name)} <span class=\"pct\">{percent}%</span></a>"
+    )
+
+
+def _hit_link(fields, node) -> str:
+    href = _query(
+        fields,
+        named_move_id=node.id,
+        named_move_search=None,
+        settled="1",
+        curated=None,
+    )
+    return f'<a href="{escape(href, quote=True)}">{escape(node.name)}</a>'
+
+
+def _search_named_moves(store, query: str):
+    hits = [
+        node
+        for node in store.search_enrichment(query)
+        if node.kind == "named move"
+    ]
+    hits.sort(key=lambda node: node.name.casefold())
+    return tuple(hits)
+
+
+def _banner(store, index, citation_id: str) -> str:
+    if not citation_id:
+        return ""
+    citation = store.citation(citation_id)
+    if citation is None:
+        return ""
+    title = ""
+    if index is not None:
+        for row in index.rows():
+            if row.unique_identifier == citation.unique_identifier:
+                title = row.concept if row.kind == "concept" else row.named_move
+                break
+    if not title:
+        title = "this technique"
+    node = store.enrichment_node(citation.named_move_id) if citation.named_move_id else None
+    if node is not None and node.kind == "named move":
+        place = f"Linked to {node.name}."
+    else:
+        place = "Off lessons. No named move."
+    return f"Curated {title}. {place}"
+
+
+def _matching_rows(index, fields):
+    if index is None:
+        return ()
+    show = _text(fields, "show") or "all"
+    kind = {"techniques": "techniques", "concepts": "concepts"}.get(show, "both")
+    find = _text(fields, "find")
+    mode = _text(fields, "find_mode") or "words"
+    if find and mode == "sentence":
+        rows = index.sentence_find(find, kind=kind)
+    elif find:
+        rows = index.keyword_search(find, kind=kind)
+    else:
+        rows = index.rows()
+        if kind == "techniques":
+            rows = tuple(row for row in rows if row.kind == "technique")
+        elif kind == "concepts":
+            rows = tuple(row for row in rows if row.kind == "concept")
+    if _text(fields, "status") == "unreviewed":
+        rows = tuple(row for row in rows if row.status != "reviewed")
+    return tuple(row for row in rows if _hop_ok(row, fields))
+
+
+def _hop_ok(row, fields) -> bool:
+    volumes = _values(fields, "volume")
+    if volumes and row.video_file not in volumes:
+        return False
+    for key, attr, _label in _HOP_FIELDS:
+        wanted = _values(fields, key)
+        if not wanted:
+            continue
+        if row.kind != "technique":
+            return False
+        raw = getattr(row, attr) or ""
+        stripped = raw.rstrip("*")
+        if not any(item.rstrip("*") == stripped or item == raw for item in wanted):
+            return False
+    return True
+
+
+def _hop_choices(rows) -> dict[str, tuple[str, ...]]:
+    choices = {"volume": tuple(dict.fromkeys(row.video_file for row in rows if row.video_file))}
+    for key, attr, _label in _HOP_FIELDS:
+        values = []
+        for row in rows:
+            if row.kind != "technique":
+                continue
+            raw = getattr(row, attr) or ""
+            if raw and raw not in values:
+                values.append(raw)
+        choices[key] = tuple(values)
+    return choices
+
+
+def _find_row(index, fields):
+    if index is None:
+        return None
+    video = _text(fields, "video_file")
+    title = _text(fields, "chapter_title")
+    start_raw = _text(fields, "chapter_start")
+    index_raw = _text(fields, "array_index")
+    kind = _text(fields, "kind") or "technique"
+    if not video or start_raw == "" or index_raw == "":
+        return None
+    try:
+        start = float(start_raw)
+        array_index = int(index_raw)
+    except ValueError:
+        return None
+    for row in index.rows():
+        if row.kind != kind or row.video_file != video or row.array_index != array_index:
+            continue
+        if float(row.chapter_start) != start:
+            continue
+        if title and row.chapter_title != title:
+            continue
+        return row
+    return None
+
+
+def _row_href(fields, row) -> str:
+    return _query(
+        fields,
+        video_file=row.video_file,
+        chapter_title=row.chapter_title,
+        chapter_start=_start_text(row.chapter_start),
+        array_index=str(row.array_index),
+        kind=row.kind,
+        named_move_id=None,
+        named_move_search=None,
+        settled=None,
+        curated=None,
+    )
+
+
+def _cleared_identity() -> dict:
+    return {
+        "video_file": None,
+        "chapter_title": None,
+        "chapter_start": None,
+        "array_index": None,
+        "kind": None,
+    }
+
+
+def _query(fields, **over) -> str:
+    data = {}
+    for key in _QUERY_KEYS:
+        values = [item for item in (fields.get(key) or []) if item != ""]
+        if values:
+            data[key] = values
+    for key, value in over.items():
+        if value is None or value == "":
+            data.pop(key, None)
+        elif isinstance(value, (list, tuple)):
+            cleaned = [item for item in value if item != ""]
+            if cleaned:
+                data[key] = list(cleaned)
+            else:
+                data.pop(key, None)
+        else:
+            data[key] = [str(value)]
+    pairs = [(key, item) for key in _QUERY_KEYS for item in data.get(key, ())]
+    encoded = urlencode(pairs)
+    return "/curate" + (("?" + encoded) if encoded else "")
+
+
+def _hiddens(fields, keys) -> str:
+    parts = []
+    for key in keys:
+        for value in fields.get(key) or []:
+            if value == "":
+                continue
+            parts.append(
+                '<input type="hidden" name="'
+                + escape(key, quote=True)
+                + '" value="'
+                + escape(value, quote=True)
+                + '">'
+            )
+    return "\n".join(parts)
+
+
+def _values(fields, name: str) -> list[str]:
+    return [item for item in (fields.get(name) or []) if item != ""]
+
+
+def _open_index(app):
+    path = extracted_index_path()
+    if path is None or not Path(path).is_file():
+        return None
+    return ExtractedIndex.open(path, embedder=getattr(app, "embedder", None))
+
+
+def _start_text(start: float) -> str:
+    return format(float(start), ".10g")
+
+
+def _text(fields, name: str) -> str:
+    return _raw(fields, name).strip()
+
+
+def _raw(fields, name: str) -> str:
+    values = fields.get(name) or [""]
+    raw = values[0] if values else ""
+    return raw if isinstance(raw, str) else ""
+
+
+add_screen(Screen("curate", "/curate", "", get=render_technique_queue, post=post_technique_queue))
+add_screen(Screen("curate-volume", "/curate/volume", "", get=render_curate, post=post_curate))
+
