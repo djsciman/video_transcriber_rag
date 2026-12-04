@@ -25,14 +25,18 @@ _NUMBER_BREAK = re.compile(r"\s+(?=\d+\.\s)")
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
 
 
-def accept_body(fields: dict[str, list[str]], *, embedder=None) -> str:
+def accept_body(fields: dict[str, list[str]], *, embedder=None, chat=None) -> str:
     words = _text(fields, "words")
+    find = _text(fields, "find")
     rows = ()
     sitting = None
-    index = _open_index(embedder)
+    index = _open_index(embedder, chat)
     try:
         if index is not None and words:
-            rows = index.keyword_search(words, kind="both")
+            if find == "sentence":
+                rows = index.sentence_find(words, kind="techniques")
+            else:
+                rows = index.keyword_search(words, kind="both")
         sitting = _find_row(index, fields) if index is not None else None
         siblings = ()
         options: tuple[str, ...] = ()
@@ -47,29 +51,32 @@ def accept_body(fields: dict[str, list[str]], *, embedder=None) -> str:
     hint = _text(fields, "hint") == "1"
     return (
         '<div class="accept-frame">\n'
-        + _queue_section(words, rows, dimmed=sitting is not None, hint=hint)
-        + _window(words, sitting, fields, siblings, options, playback)
+        + _queue_section(
+            words, rows, dimmed=sitting is not None, hint=hint, find=find
+        )
+        + _window(words, sitting, fields, siblings, options, playback, find=find)
         + f"<script>{_SITTING_SCRIPT}</script>\n"
         + "</div>\n"
     )
 
 
-def post_accept(fields: dict[str, list[str]], *, embedder=None) -> str:
+def post_accept(fields: dict[str, list[str]], *, embedder=None, chat=None) -> str:
     words = _text(fields, "words")
+    find = _text(fields, "find")
     action = _text(fields, "action")
-    index = _open_index(embedder)
+    index = _open_index(embedder, chat)
     try:
         row = _find_row(index, fields) if index is not None else None
         if index is None or row is None or action == "back":
-            return _list_path(words, row)
+            return _list_path(words, row, find=find)
         if action == "add_technique" and row.kind == "technique":
             created = index.add_unreviewed_technique(row)
-            return _sitting_path(words, created, fields)
+            return _sitting_path(words, created, fields, find=find)
         edits = _edits(row, fields)
         if action == "save":
             return_fields = fields if row.kind == "technique" else None
             index.save(row, edits)
-            return _sitting_path(words, row, return_fields)
+            return _sitting_path(words, row, return_fields, find=find)
         if action in {"save_and_accept", "save_and_accept_yes"}:
             if row.kind == "concept":
                 write_back = _text(fields, "write_back") == "yes"
@@ -82,8 +89,8 @@ def post_accept(fields: dict[str, list[str]], *, embedder=None) -> str:
             else:
                 write_corpus = action == "save_and_accept_yes"
                 index.save_and_accept(row, edits, write_back_corpus=write_corpus)
-            return _list_path(words, row, hint=True)
-        return _list_path(words, row)
+            return _list_path(words, row, hint=True, find=find)
+        return _list_path(words, row, find=find)
     finally:
         if index is not None:
             index.close()
@@ -95,11 +102,12 @@ def _look_for(words: str) -> str:
         '<label for="words">Look for</label>\n'
         f'<input id="words" name="words" type="text" value="{html.escape(words, quote=True)}">\n'
         '<button type="submit">Words</button>\n'
+        '<button type="submit" name="find" value="sentence">Sentence</button>\n'
         "</form>\n"
     )
 
 
-def _queue_section(words: str, rows, *, dimmed: bool, hint: bool) -> str:
+def _queue_section(words: str, rows, *, dimmed: bool, hint: bool, find: str = "") -> str:
     classes = "panel sheet-behind" if dimmed else "panel"
     inert = " inert" if dimmed else ""
     hint_line = _next_step() if hint else ""
@@ -108,16 +116,16 @@ def _queue_section(words: str, rows, *, dimmed: bool, hint: bool) -> str:
         "<h2>Accept</h2>\n"
         f"{hint_line}"
         f"{_look_for(words)}\n"
-        f"{_queue(words, rows)}\n"
+        f"{_queue(words, rows, find=find)}\n"
         "</section>\n"
     )
 
 
-def _window(words: str, row, fields, siblings, options, playback) -> str:
+def _window(words: str, row, fields, siblings, options, playback, *, find: str = "") -> str:
     if row is None:
         return ""
-    back = html.escape(_list_path(words, row), quote=True)
-    hidden = _hidden(_identity_query(words, row))
+    back = html.escape(_list_path(words, row, find=find), quote=True)
+    hidden = _hidden(_identity_query(words, row, find=find))
     if row.kind == "concept":
         title = row.concept or "Concept"
         body = _concept_field(row.concept)
@@ -411,10 +419,12 @@ def _hidden(fields: dict[str, str]) -> str:
     return "\n".join(parts) + "\n"
 
 
-def _list_path(words: str, row=None, *, hint: bool = False) -> str:
+def _list_path(words: str, row=None, *, hint: bool = False, find: str = "") -> str:
     params: dict[str, str] = {}
     if words:
         params["words"] = words
+    if find == "sentence":
+        params["find"] = "sentence"
     if hint:
         params["hint"] = "1"
     location = "/accept"
@@ -425,8 +435,8 @@ def _list_path(words: str, row=None, *, hint: bool = False) -> str:
     return location
 
 
-def _sitting_path(words: str, row, fields=None) -> str:
-    pairs = list(_identity_query(words, row).items())
+def _sitting_path(words: str, row, fields=None, *, find: str = "") -> str:
+    pairs = list(_identity_query(words, row, find=find).items())
     if fields and "hop" in fields:
         pairs.append(("hop", _open_hop(fields)))
     if fields and _text(fields, "hop_q"):
@@ -506,14 +516,14 @@ def _find_row(index, fields: dict[str, list[str]]):
     return None
 
 
-def _queue(words: str, rows) -> str:
+def _queue(words: str, rows, *, find: str = "") -> str:
     if not words:
         return '<p class="empty">Look for words to see matching techniques and concepts.</p>'
     if not rows:
         return '<p class="empty">No matching techniques or concepts.</p>'
     items = []
     for row in rows:
-        href = "/accept?" + urlencode(_identity_query(words, row))
+        href = "/accept?" + urlencode(_identity_query(words, row, find=find))
         if row.kind == "concept":
             label = row.concept or "Concept"
         else:
@@ -528,8 +538,8 @@ def _queue(words: str, rows) -> str:
     return '<ul class="queue">\n' + "\n".join(items) + "\n</ul>"
 
 
-def _identity_query(words: str, row) -> dict[str, str]:
-    return {
+def _identity_query(words: str, row, *, find: str = "") -> dict[str, str]:
+    query = {
         "words": words,
         "kind": row.kind,
         "video_file": row.video_file,
@@ -537,6 +547,9 @@ def _identity_query(words: str, row) -> dict[str, str]:
         "chapter_start": _start_text(row.chapter_start),
         "array_index": str(row.array_index),
     }
+    if find == "sentence":
+        query["find"] = "sentence"
+    return query
 
 
 def _opener_id(row) -> str:
@@ -548,11 +561,11 @@ def _start_text(start: float) -> str:
     return format(float(start), ".10g")
 
 
-def _open_index(embedder=None):
+def _open_index(embedder=None, chat=None):
     path = extracted_index_path()
     if path is None or not path.is_file():
         return None
-    return ExtractedIndex.open(path, embedder=embedder)
+    return ExtractedIndex.open(path, embedder=embedder, chat=chat)
 
 
 def _text(fields: dict[str, list[str]], name: str) -> str:

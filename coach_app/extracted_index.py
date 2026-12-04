@@ -542,18 +542,31 @@ class ExtractedIndex:
                 ids = {_row_id(row) for row in self.keyword_search(word, kind=kind)}
                 matched = ids if matched is None else matched & ids
             keyword_ids = matched or set()
+        if hop_ids is None and keyword_ids is None:
+            band_ids: set[tuple] | None = None
+        else:
+            band_ids = set()
+            if hop_ids is not None:
+                band_ids.update(hop_ids)
+            if keyword_ids is not None:
+                band_ids.update(keyword_ids)
         scored: list[tuple[int, float, ExtractedRow]] = []
+        rest: list[ExtractedRow] = []
+        embeddings = self._embeddings_for(band_ids)
         for row in self.rows():
             if kind_value is not None and row.kind != kind_value:
                 continue
             ident = _row_id(row)
+            if band_ids is not None and ident not in band_ids:
+                rest.append(row)
+                continue
             hop_ok = hop_ids is None or ident in hop_ids
             keyword_ok = keyword_ids is None or ident in keyword_ids
             full = row.kind == "technique" and hop_ok and keyword_ok
-            similarity = _cosine(query, self.embedding(row))
+            similarity = _cosine(query, embeddings.get(ident))
             scored.append((0 if full else 1, -similarity, row))
         scored.sort(key=lambda item: (item[0], item[1]))
-        return tuple(item[2] for item in scored)
+        return tuple(item[2] for item in scored) + tuple(rest)
 
     def save(self, row, fields, *, write_back_corpus=False, corpus_root=None) -> None:
         self._write_finder(
@@ -618,6 +631,38 @@ class ExtractedIndex:
         sql += f" ORDER BY {_ROW_ORDER}"
         cursor = self._conn.execute(sql, params)
         return tuple(self._row_from_sql(row) for row in cursor)
+
+    def _embeddings_for(self, band_ids: set[tuple] | None) -> dict[tuple, tuple[float, ...] | None]:
+        """Load stored vectors for the ranked band. None loads every row."""
+        if band_ids is not None and not band_ids:
+            return {}
+        found: dict[tuple, tuple[float, ...] | None] = {}
+        chunks: list[tuple[tuple, ...]]
+        if band_ids is None:
+            chunks = [()]
+        else:
+            ids = tuple(band_ids)
+            chunks = [ids[start : start + 400] for start in range(0, len(ids), 400)]
+        for chunk in chunks:
+            sql = (
+                "SELECT video_file, chapter_title, chapter_start, kind, "
+                "array_index, embedding FROM extract"
+            )
+            params: list[object] = []
+            if chunk:
+                clauses = []
+                for video_file, title, start, kind, array_index in chunk:
+                    clauses.append(
+                        "(video_file = ? AND chapter_title = ? AND chapter_start = ? "
+                        "AND kind = ? AND array_index = ?)"
+                    )
+                    params.extend((video_file, title, start, kind, array_index))
+                sql += " WHERE " + " OR ".join(clauses)
+            for row in self._conn.execute(sql, params):
+                blob = row["embedding"]
+                vector = None if blob is None else tuple(array.array("f", blob))
+                found[_sql_row_id(row)] = vector
+        return found
 
     def _init_schema(self) -> None:
         self._conn.execute(
@@ -1222,6 +1267,16 @@ def _row_id(row) -> tuple:
         row.chapter_start,
         row.kind,
         row.array_index,
+    )
+
+
+def _sql_row_id(row) -> tuple:
+    return (
+        row["video_file"],
+        row["chapter_title"],
+        row["chapter_start"],
+        row["kind"],
+        row["array_index"],
     )
 
 
