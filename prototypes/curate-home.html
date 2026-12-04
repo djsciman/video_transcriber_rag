@@ -1,0 +1,2130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PROTOTYPE — Curate home</title>
+  <style>
+    :root {
+      --bg: #16181d;
+      --surface: #22252c;
+      --surface-2: #2c3038;
+      --ink: #f4f4f5;
+      --ink-2: #d4d8e0;
+      --inner-ink: #e0e7ff;
+      --line: #3d424c;
+      --accent: #4f46e5;
+      --accent-ink: #ffffff;
+      --accent-soft: #312e81;
+      --ok: #86efac;
+      --ok-soft: #14532d;
+      --warn: #fdba74;
+      --warn-soft: #7c2d12;
+      --gi: #bfdbfe;
+      --gi-soft: #1e3a8a;
+      --nogi: #e9d5ff;
+      --nogi-soft: #6b21a8;
+      --rail: #0f1115;
+      --font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+      --radius: 5px;
+      --control-h: 28px;
+      --green-box: 2px dotted #16a34a;
+      --red-box: 2px dotted #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.4;
+      color: var(--ink);
+      background: var(--bg);
+      padding-bottom: 5.5rem;
+    }
+    button, select, input, textarea { font: inherit; color: var(--ink); }
+    button {
+      cursor: pointer;
+      min-height: var(--control-h);
+      border: 1px solid var(--line);
+      background: var(--surface-2);
+      border-radius: var(--radius);
+      color: var(--ink);
+      padding: 0 .55rem;
+    }
+    button:hover { border-color: #8b919c; }
+    button.active, button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    button.ok { background: var(--ok-soft); border-color: #166534; color: var(--ok); }
+    input, select, textarea {
+      min-height: var(--control-h);
+      background: var(--rail);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: .25rem .45rem;
+    }
+    textarea { min-height: 4.2rem; width: 100%; }
+    .banner {
+      background: #7f1d1d;
+      color: #fafaf9;
+      padding: .65rem 1.25rem;
+      font-size: .85rem;
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+      border: var(--red-box);
+    }
+    .banner strong { color: #fecaca; }
+    .banner code { font-family: var(--mono); font-size: .8rem; color: #fecaca; }
+    header.page, .question, .state-panel, #app {
+      max-width: 1480px;
+      margin: 1rem auto 0;
+      padding: 0 1.25rem;
+    }
+    header.page h1 { margin: 0 0 .35rem; font-size: 1.35rem; font-weight: 600; }
+    header.page .meta { color: var(--ink-2); max-width: 95ch; }
+    .question details, .state-panel {
+      background: var(--surface);
+      border: var(--red-box);
+      border-radius: var(--radius);
+      padding: .75rem 1rem;
+    }
+    .question { margin-top: .9rem; }
+    .question summary { cursor: pointer; font-weight: 600; }
+    .question p { margin: .55rem 0 0; color: var(--ink-2); max-width: 95ch; }
+    .state-panel { margin-top: .75rem; }
+    .state-panel h2 {
+      margin: 0 0 .4rem;
+      font-size: .72rem;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      color: var(--ink-2);
+    }
+    .state-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: .4rem .8rem;
+      font-size: .85rem;
+    }
+    .state-grid dt { color: var(--ink-2); font-size: .72rem; text-transform: uppercase; }
+    .state-grid dd { margin: 0; font-weight: 600; font-family: var(--mono); font-size: .78rem; }
+    .coach {
+      border: var(--green-box);
+      border-radius: 8px;
+      padding: .7rem;
+      background: var(--surface);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: .1rem .5rem;
+      font-size: .7rem;
+      font-weight: 650;
+      letter-spacing: .02em;
+      text-transform: uppercase;
+    }
+    .pill-ok { background: var(--ok-soft); color: var(--ok); }
+    .pill-flag { background: var(--warn-soft); color: var(--warn); }
+    .pill-gi { background: var(--gi-soft); color: var(--gi); }
+    .pill-nogi { background: var(--nogi-soft); color: var(--nogi); }
+    .pill-kind { background: var(--surface-2); color: var(--ink-2); }
+    .pill-inner { background: var(--accent-soft); color: var(--inner-ink); }
+    .jobbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: .6rem;
+      margin-bottom: .55rem;
+      padding-bottom: .45rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .jobbar h2 { margin: 0; font-size: 1.05rem; }
+    .jobs { display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; }
+    .jobs .muted { color: var(--ink-2); font-size: .78rem; }
+    .return-bar {
+      display: flex;
+      gap: .5rem;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: .5rem;
+      padding: .4rem .5rem;
+      background: var(--accent-soft);
+      border-radius: var(--radius);
+      color: var(--inner-ink);
+    }
+    .chrome {
+      border: var(--red-box);
+      border-radius: var(--radius);
+      padding: .45rem .55rem;
+      margin-bottom: .55rem;
+      background: #1a1010;
+    }
+    .chrome h3 { margin: 0 0 .3rem; font-size: .72rem; text-transform: uppercase; color: #fecaca; }
+    .row-list { display: flex; flex-direction: column; gap: .3rem; overflow: auto; max-height: 34rem; }
+    .row {
+      text-align: left;
+      padding: .4rem .5rem;
+      width: 100%;
+      background: var(--rail);
+    }
+    .row h4 { margin: 0 0 .1rem; font-size: .9rem; }
+    .row .meta { font-size: .75rem; color: var(--ink-2); }
+    .row.selected { outline: 2px solid var(--accent); }
+    .sitting, .panel {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 1.15rem 1.3rem 1.05rem;
+      background: var(--surface);
+    }
+    .panel { background: var(--rail); padding: .85rem; }
+    .sitting { max-width: 52rem; }
+    .sitting h3, .panel h3 { margin: 0; font-size: 1.45rem; font-weight: 600; line-height: 1.25; letter-spacing: 0; }
+    .panel h3 { font-size: 1.15rem; margin-bottom: .45rem; }
+    .subject { margin: 0; }
+    .kicker { margin: 0 0 .35rem; font-size: .92rem; line-height: 1.4; color: var(--ink-2); }
+    .byline { margin: .4rem 0 0; font-size: .95rem; line-height: 1.45; color: var(--ink-2); }
+    .statement {
+      margin: 1rem 0 0;
+      max-width: 62ch;
+      font-size: 1.05rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+    .place {
+      margin-top: 1.6rem;
+      padding-top: 1.15rem;
+      border-top: 1px solid var(--line);
+    }
+    .place h4 {
+      margin: 0 0 .3rem;
+      font-size: 1.05rem;
+      font-weight: 650;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+    .hint {
+      margin: 0 0 .9rem;
+      max-width: 62ch;
+      color: var(--ink-2);
+      font-size: .95rem;
+      line-height: 1.45;
+      text-transform: none;
+      letter-spacing: 0;
+      font-weight: 400;
+    }
+    .place-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.35rem 1.5rem; align-items: start; }
+    .field-name { margin: 0 0 .45rem; font-size: 1rem; font-weight: 650; line-height: 1.3; }
+    .chosen-line { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 0 0 .7rem; }
+    .sitting input, .sitting select, .sitting textarea {
+      background: var(--bg);
+      border: 1px solid #5c6570;
+      min-height: 36px;
+      padding: .4rem .7rem;
+      width: 100%;
+    }
+    .sitting textarea { min-height: 6.5rem; line-height: 1.45; }
+    .suggest-row { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0 0 .75rem; }
+    .suggest-row button {
+      text-align: left;
+      padding: .4rem .7rem;
+      background: var(--accent-soft);
+      border-color: #6366f1;
+      color: var(--inner-ink);
+      line-height: 1.35;
+    }
+    .suggest-row .pct { margin-left: .45rem; font-family: var(--mono); font-size: .8rem; color: #c7d2fe; }
+    .choice-list { display: flex; flex-direction: column; gap: .45rem; margin-top: .55rem; }
+    .choice-list button {
+      text-align: left;
+      width: 100%;
+      padding: .55rem .7rem;
+      background: var(--bg);
+      line-height: 1.35;
+    }
+    .choice-list button.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .choice-list button.active .meta { color: #e0e7ff; }
+    .suggest-row button.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .suggest-row button.active .pct { color: #e0e7ff; }
+    .choice-list .meta { display: block; margin-top: .12rem; font-size: .85rem; color: var(--ink-2); font-weight: 400; }
+    .nm-name { font-size: 1.05rem; font-weight: 650; }
+    .flash {
+      margin: 0;
+      width: 100%;
+      padding: .65rem .8rem;
+      border-radius: var(--radius);
+      background: var(--ok-soft);
+      color: var(--ok);
+      font-size: 1rem;
+      font-weight: 650;
+      line-height: 1.4;
+    }
+    .flash-warn { background: var(--warn-soft); color: var(--warn); }
+    .queue-banner {
+      margin: 0 0 .7rem;
+      padding: .65rem .8rem;
+      border-radius: var(--radius);
+      background: var(--ok-soft);
+      color: var(--ok);
+      font-size: 1rem;
+      font-weight: 650;
+      line-height: 1.4;
+    }
+    .field-error { color: var(--warn); font-weight: 650; font-size: .95rem; }
+    button.linkish {
+      background: transparent;
+      border-color: transparent;
+      color: var(--inner-ink);
+      padding: 0;
+      min-height: 0;
+      text-decoration: underline;
+      text-underline-offset: .15rem;
+    }
+    button.linkish:hover { border-color: transparent; color: #fff; }
+    .commit {
+      margin-top: 1.6rem;
+      padding-top: 1.1rem;
+      border-top: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: .8rem;
+    }
+    .commit .ok { min-height: 36px; padding: 0 1.05rem; font-weight: 650; }
+    .commit label {
+      display: flex;
+      flex-direction: column;
+      gap: .4rem;
+      width: 100%;
+      font-size: 1rem;
+      font-weight: 650;
+    }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem 1rem; }
+    .form-grid .wide { grid-column: 1 / -1; }
+    .form-grid label {
+      display: flex;
+      flex-direction: column;
+      gap: .35rem;
+      font-size: .95rem;
+      font-weight: 650;
+      line-height: 1.4;
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--ink);
+    }
+    .teach {
+      white-space: pre-wrap;
+      margin-top: .8rem;
+      font-size: 1.02rem;
+      line-height: 1.5;
+    }
+    .save-bar { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .85rem; align-items: center; }
+    .next-step {
+      margin: .45rem 0;
+      padding: .45rem .55rem;
+      background: var(--ok-soft);
+      border-radius: var(--radius);
+      color: var(--ok);
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+    .muted { color: var(--ink-2); }
+    .count { font-size: .75rem; color: var(--ink-2); }
+    .hop-bar, .hop-col {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .35rem;
+      margin-bottom: .45rem;
+      align-items: end;
+    }
+    .hop-bar label, .hop-col label {
+      display: flex;
+      flex-direction: column;
+      gap: .1rem;
+      font-size: .68rem;
+      text-transform: uppercase;
+      color: var(--ink-2);
+    }
+    .hop-col { flex-direction: column; align-items: stretch; }
+    .section-rail {
+      display: flex;
+      flex-direction: column;
+      gap: .35rem;
+    }
+    .section-rail button { text-align: left; min-height: 2.4rem; }
+    .section-tabs {
+      display: flex;
+      gap: .15rem;
+      margin: 0 0 .85rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .section-tabs button {
+      background: transparent;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      color: var(--ink-2);
+      min-height: 2.4rem;
+      padding: .35rem .85rem .45rem;
+      font-weight: 650;
+    }
+    .section-tabs button:hover { border-color: transparent; color: var(--ink); }
+    .section-tabs button.active {
+      background: transparent;
+      border-color: transparent;
+      border-bottom-color: var(--accent);
+      color: var(--ink);
+    }
+    .tech-home { display: flex; flex-direction: column; gap: .55rem; }
+    .find-well { display: flex; flex-direction: column; gap: .65rem; }
+    .find-title { margin: 0; font-size: 1.2rem; font-weight: 650; }
+    .look { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .look input {
+      flex: 1;
+      min-width: 16rem;
+      min-height: 42px;
+      font-size: 1.05rem;
+      padding: .45rem .75rem;
+      background: var(--rail);
+    }
+    .look .find {
+      min-height: 42px;
+      padding: 0 1.25rem;
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+    .modes { display: flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+    .modes button { border: 0; border-radius: 0; min-height: 42px; }
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: .85rem 1.15rem;
+    }
+    .filter-group { display: flex; flex-direction: column; gap: .28rem; min-width: 0; }
+    .filter-label {
+      margin: 0;
+      font-size: .78rem;
+      font-weight: 650;
+      line-height: 1.2;
+      color: var(--ink-2);
+    }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+    .seg button {
+      border: 0;
+      border-right: 1px solid var(--line);
+      border-radius: 0;
+      min-height: 36px;
+      padding: 0 .75rem;
+      background: var(--surface-2);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .seg button:last-child { border-right: 0; }
+    .seg button.active { background: var(--accent); border-color: var(--line); color: var(--accent-ink); }
+    .seg button.chip-x { border-radius: 0; font-size: inherit; padding: 0 .75rem; }
+    .hop-caption { font-size: .78rem; color: var(--ink-2); margin: 0 0 .35rem; }
+    .hop-acc {
+      display: grid;
+      grid-template-columns: 12.5rem minmax(0, 1fr);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface);
+      min-height: 12rem;
+    }
+    .hop-acc-nav { border-right: 1px solid var(--line); padding: .35rem; background: var(--rail); }
+    .hop-acc-nav button { display: block; width: 100%; text-align: left; margin: .12rem 0; }
+    .hop-acc-nav .n { float: right; color: var(--ink-2); font-size: .75rem; }
+    .hop-acc-body { padding: .6rem .7rem; min-width: 0; }
+    .hop-acc-body input { width: 100%; margin-bottom: .4rem; }
+    .hop-values { max-height: 12.5rem; overflow: auto; display: flex; flex-direction: column; gap: .15rem; }
+    .hop-values button { text-align: left; width: 100%; }
+    .pill-star { background: var(--warn-soft); color: var(--warn); margin-left: .25rem; }
+    .back-row { margin: 0 0 .45rem; }
+    .tech-queue .row-list { max-height: 32rem; }
+    .a-shell { display: grid; grid-template-columns: 13.5rem minmax(0, 1fr); gap: .7rem; }
+    .a-main { display: grid; grid-template-columns: 19rem minmax(0, 1fr); gap: .55rem; }
+    .b-spine { display: grid; grid-template-columns: 16rem minmax(18rem, 1fr) 20rem; gap: .55rem; }
+    .c-stack { display: grid; gap: .55rem; }
+    .path {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: .35rem;
+    }
+    .path .col {
+      background: var(--rail);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: .4rem;
+      min-height: 11rem;
+    }
+    .path h3 { margin: 0 0 .3rem; font-size: .72rem; text-transform: uppercase; color: var(--ink-2); }
+    .path button { display: block; width: 100%; text-align: left; margin: .12rem 0; }
+    .nm-hits {
+      margin-top: .25rem;
+      max-height: 12rem;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+    .nm-hits button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      margin: 0;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      border-radius: 0;
+      background: transparent;
+      padding: .35rem .5rem;
+    }
+    .nm-hits .meta { font-size: .85rem; color: var(--ink-2); text-transform: none; letter-spacing: 0; font-weight: 400; }
+    .back-row { margin: 0 0 .85rem; }
+    .authored-block { margin: 1.15rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); }
+    .authored-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .35rem; }
+    .authored-head h3 { margin: 0; }
+    .teach-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem 1rem; margin-top: .85rem; }
+    .teach-grid .wide { grid-column: 1 / -1; }
+    .teach-grid label { font-weight: 650; }
+    .back-row button { background: transparent; border-color: transparent; padding: 0; color: var(--ink-2); }
+    .back-row button:hover { color: var(--ink); border-color: transparent; }
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 1rem;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      background: #0c0a09;
+      color: #fafaf9;
+      padding: .45rem .6rem;
+      border-radius: 999px;
+      border: var(--red-box);
+      font-size: .85rem;
+    }
+    .switcher button { width: 2rem; height: 2rem; border-radius: 999px; }
+    .switcher .name { min-width: 18rem; text-align: center; }
+    @media (max-width: 1100px) {
+      .a-shell, .a-main, .b-spine, .path, .hop-acc, .place-grid, .teach-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <strong>PROTOTYPE — throwaway, do not merge as product code</strong>
+    <span>Red dotted = prototype chrome. Green dotted = proposed coach Curate home.</span>
+    <code>prototypes/curate-home.html</code>
+    <code>py -3 prototypes/curate-home-serve.py</code>
+  </div>
+  <header class="page">
+    <h1>Curate: Techniques/Concepts, Systems, Hop catalog</h1>
+    <p class="meta">
+      Subsections sit along the top. Techniques/Concepts is the Accept browse and queue. A click opens Accept for an unreviewed row, or Curate for an accepted row. Filters stay when you go back.
+      Systems and Hop catalog keep their own menus. Night shift tokens. This file does not write disk.
+    </p>
+  </header>
+  <div class="question">
+    <details open>
+      <summary>Question this prototype answers</summary>
+      <p>
+        With subsections along the top, can Techniques/Concepts be the same queue and hop browse as Accept, and reveal Accept or Curate only after the coach opens a row?
+      </p>
+    </details>
+  </div>
+  <section class="state-panel" id="state-panel" aria-live="polite"></section>
+  <div id="app"></div>
+  <script src="curate-home-data.js"></script>
+  <script>
+(function () {
+  "use strict";
+  var DATA = window.CURATE_HOME;
+  var SECTIONS = [
+    { id: "techniques", label: "Techniques/Concepts" },
+    { id: "systems", label: "Systems" },
+    { id: "catalog", label: "Hop catalog" }
+  ];
+
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function stripStar(s) { return String(s || "").replace(/\*+\s*$/, ""); }
+  function presentSteps(text) {
+    var t = String(text || "").trim();
+    if (!t) return "";
+    if (t.indexOf("\n") !== -1) return t;
+    return "1. " + t;
+  }
+  var STEPS = [
+    { key: "occupancy", label: "Start occupancy", get: function (r) { return r.start_occupancy; } },
+    { key: "position", label: "Start position", get: function (r) { return r.start_position; } },
+    { key: "moveType", label: "Type of move", get: function (r) { return r.move_type; } },
+    { key: "end", label: "End", get: function (r) { return endKey(r); } },
+    { key: "namedMove", label: "Name", get: function (r) { return r.kind === "technique" ? stripStar(r.title) : ""; } },
+    { key: "instructor", label: "Instructor", get: function (r) { return r.instructor; } },
+    { key: "volume", label: "Volume", get: function (r) { return r.volume; } }
+  ];
+  var LONG_HOPS = { position: 1, end: 1, namedMove: 1 };
+  function emptyHops() {
+    return { occupancy: null, position: null, moveType: null, end: null, namedMove: null, instructor: null, volume: null };
+  }
+  function hopList(v) {
+    if (v == null || v === "") return [];
+    if (Array.isArray(v)) return v.filter(function (x) { return x != null && x !== ""; });
+    return [v];
+  }
+  function hopHas(key) { return hopList(state.hops[key]).length > 0; }
+  function anyHop() { return STEPS.some(function (s) { return hopHas(s.key); }); }
+  function endKey(r) { return stripStar(r.end_occupancy) + "|" + stripStar(r.end_position); }
+  function hasStar(s) { return /\*$/.test(String(s || "")); }
+  function pretty(raw) {
+    var core = stripStar(raw);
+    if (!core) return "(empty)";
+    if (/\s/.test(core)) return core.replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+    return core.replace(/-/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+  }
+  function prettyEnd(key) {
+    var p = String(key || "").split("|");
+    return pretty(p[0] || "") + " · " + pretty(p[1] || "");
+  }
+  function hopLabel(step, value) {
+    if (step.key === "end") return prettyEnd(value);
+    if (step.key === "volume") return volumeLabel(value);
+    return pretty(value);
+  }
+  function emptyWalk() { return { occ: "", start: "", type: "", endKind: "", endId: "", name: "" }; }
+  function emptyDraft() {
+    return {
+      namedMoveId: "", systemIds: [], notes: "", otherRuleset: false, caveat: "",
+      steps: "", title: "",
+      accNamedMove: "", accRuleset: "", accMoveType: "", accStartOcc: "",
+      accStartPos: "", accEndOcc: "", accEndPos: "", accSteps: "", accIdeas: "", accConcept: ""
+    };
+  }
+
+  var state = {
+    section: "techniques",
+    phase: "queue",
+    selectedId: "",
+    kind: "both",
+    volume: "",
+    unreviewedOnly: false,
+    findMode: "words",
+    keyword: "",
+    sentence: "",
+    sentenceParsed: null,
+    hops: emptyHops(),
+    hopField: "namedMove",
+    hopQuery: "",
+    hopDrawer: false,
+    walk: emptyWalk(),
+    draft: emptyDraft(),
+    stack: [],
+    catalogKind: "position",
+    catalogEditId: "",
+    catalogNewName: "",
+    sysEditId: "",
+    sysName: "",
+    sysMembers: [],
+    techMemberQuery: "",
+    nmQuery: "",
+    force: null,
+    authored: false,
+    authoredId: "",
+    authoredList: [],
+    flash: "",
+    flashTone: "ok",
+    banner: "",
+    bannerTimer: 0,
+    rows: clone(DATA.rows),
+    namedMoves: clone(DATA.namedMoves),
+    systems: clone(DATA.systems),
+    positions: clone(DATA.positions),
+    types: clone(DATA.types),
+    submissions: clone(DATA.submissions),
+    curated: clone(DATA.curated),
+    lastChanged: "load"
+  };
+
+  function byId(list, id) {
+    var i;
+    for (i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function rowById(id) { return byId(state.rows, id); }
+  function nmById(id) { return byId(state.namedMoves, id); }
+  function sysById(id) { return byId(state.systems, id); }
+  function posName(id) {
+    var p = byId(state.positions, id);
+    if (p) return p.name;
+    var s = byId(state.submissions, id);
+    return s ? s.name : id;
+  }
+  function typeOk(occ, t) { return !occ || t.occupancy.indexOf(occ) !== -1; }
+  function copiesOf(uid) {
+    if (!uid) return [];
+    return state.curated.filter(function (c) { return c.unique_identifier === uid; });
+  }
+  function selected() {
+    if (state.authored) {
+      return {
+        id: "authored", kind: "technique", status: "reviewed", unique_identifier: "",
+        title: state.draft.accNamedMove || state.draft.title || "", instructor: "Coach",
+        origin: "coach", technique_steps: state.draft.accSteps, main_ideas: state.draft.accIdeas, concept: "",
+        start_occupancy: state.draft.accStartOcc || "", start_position: state.draft.accStartPos || "",
+        move_type: state.draft.accMoveType || "", end_occupancy: state.draft.accEndOcc || "",
+        end_position: state.draft.accEndPos || "", ruleset: state.draft.accRuleset || ""
+      };
+    }
+    return rowById(state.selectedId);
+  }
+  function seedNamedMoves() {
+    return state.namedMoves.filter(function (m) { return String(m.id).indexOf("nm-scale-") !== 0; });
+  }
+  function normName(s) {
+    return stripStar(s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  }
+  function nameTokens(s) {
+    var stop = { the: 1, a: 1, an: 1, of: 1, to: 1, from: 1, and: 1, on: 1, in: 1 };
+    return normName(s).split(" ").filter(function (t) { return t.length > 1 && !stop[t]; });
+  }
+  function levenshtein(a, b) {
+    if (a === b) return 0;
+    if (!a) return b.length;
+    if (!b) return a.length;
+    var i, j, prev, cur, tmp;
+    prev = [];
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      cur = [i];
+      for (j = 1; j <= b.length; j++) {
+        tmp = a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + tmp);
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function fuzzyScore(query, name) {
+    var nq = normName(query);
+    var nn = normName(name);
+    if (!nq || !nn) return 0;
+    if (nq === nn) return 1;
+    var contain = nq.indexOf(nn) !== -1 || nn.indexOf(nq) !== -1;
+    var qt = nameTokens(query);
+    var nt = nameTokens(name);
+    var inter = 0;
+    var seen = {};
+    qt.forEach(function (t) {
+      if (nt.indexOf(t) !== -1) inter += 1;
+      seen[t] = 1;
+    });
+    nt.forEach(function (t) { seen[t] = 1; });
+    var union = Object.keys(seen).length;
+    var jaccard = union ? inter / union : 0;
+    var cover = qt.length ? inter / qt.length : 0;
+    var sim = 1 - levenshtein(nq, nn) / Math.max(nq.length, nn.length);
+    var best = Math.max(sim, jaccard, cover * 0.92, contain ? 0.84 : 0);
+    if (qt.length === 1 && nt.indexOf(qt[0]) !== -1) best = Math.max(best, 0.8);
+    nt.forEach(function (t) {
+      if (qt.indexOf(t) !== -1 && t.length >= 4) best = Math.max(best, 0.62);
+    });
+    if (nt[0] && qt.indexOf(nt[0]) !== -1) best = Math.max(best, 0.74);
+    return best;
+  }
+  function suggestedNamedMoves(row) {
+    var query = row ? (row.title || row.concept || "") : "";
+    if (!query) return [];
+    return seedNamedMoves().map(function (m) {
+      var score = fuzzyScore(query, m.name);
+      if (row.start_occupancy && m.start_occupancy === row.start_occupancy) score = Math.min(1, score + 0.04);
+      if (row.start_position && m.start_position === row.start_position) score = Math.min(1, score + 0.06);
+      if (row.move_type && m.type_of_move === row.move_type) score = Math.min(1, score + 0.06);
+      return { move: m, score: score };
+    }).filter(function (x) { return x.score >= 0.28; })
+      .sort(function (a, b) { return b.score - a.score; })
+      .slice(0, 3);
+  }
+  function hopMatch(row, hops) {
+    var volWanted = hopList(hops.volume);
+    if (volWanted.length && !volWanted.some(function (w) { return stripStar(w) === stripStar(row.volume); })) return false;
+    var rest = STEPS.filter(function (step) { return step.key !== "volume"; });
+    var restOn = rest.some(function (step) { return hopList(hops[step.key]).length; });
+    if (row.kind !== "technique") return !restOn;
+    return rest.every(function (step) {
+      var wanted = hopList(hops[step.key]);
+      if (!wanted.length) return true;
+      var raw = step.get(row);
+      var value = step.key === "end" ? endKey(row) : stripStar(raw);
+      return wanted.some(function (w) { return stripStar(w) === value || w === raw; });
+    });
+  }
+  function keywordHit(row, q) {
+    var text = String(q || "").trim().toLowerCase();
+    if (!text) return true;
+    var hay = [
+      row.title, row.instructor, row.instructional, row.chapter_title,
+      row.technique_steps, row.main_ideas || "", row.concept, row.volume
+    ].join(" ").toLowerCase();
+    return text.split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0; });
+  }
+  function parseSentence(sentence) {
+    var s = sentence.trim();
+    if (!s) return null;
+    var hops = emptyHops();
+    var keywords = [];
+    if (/marcelo/i.test(s)) hops.instructor = ["Marcelo Garcia"];
+    if (/danaher/i.test(s)) hops.instructor = ["John Danaher"];
+    if (/butterfly/i.test(s)) hops.position = ["butterfly-guard"];
+    if (/closed guard|closed-guard/i.test(s)) hops.position = ["closed-guard"];
+    if (/sweep|hip bump|hip sweep/i.test(s)) hops.moveType = ["sweep"];
+    if (/bottom/i.test(s)) hops.occupancy = ["bottom"];
+    if (/kimura/i.test(s)) keywords.push("kimura");
+    if (/reshoot/i.test(s)) keywords.push("reshoot");
+    if (/elbow/i.test(s)) keywords.push("elbow");
+    return { hops: hops, keywords: keywords, find_string: s };
+  }
+  function sentenceRank(row, parsed) {
+    if (!parsed) return 0;
+    var score = 0;
+    if (row.kind === "technique" && hopMatch(row, parsed.hops)) score += 3;
+    parsed.keywords.forEach(function (w) {
+      if (keywordHit(row, w)) score += 2;
+    });
+    parsed.find_string.toLowerCase().split(/\s+/).forEach(function (w) {
+      if (w.length > 3 && keywordHit(row, w)) score += 0.4;
+    });
+    return score;
+  }
+  function matchingRows() {
+    var hopsOn = anyHop();
+    var parsed = state.sentenceParsed;
+    var rows = state.rows.filter(function (r) {
+      if (state.kind === "techniques" && r.kind !== "technique") return false;
+      if (state.kind === "concepts" && r.kind !== "concept") return false;
+      if (state.unreviewedOnly && r.status !== "unreviewed") return false;
+      if (hopsOn && state.kind !== "concepts") {
+        if (!hopMatch(r, state.hops)) return false;
+      }
+      if (state.keyword && !keywordHit(r, state.keyword)) return false;
+      return true;
+    });
+    if (parsed) {
+      rows = rows.slice().sort(function (a, b) {
+        return sentenceRank(b, parsed) - sentenceRank(a, parsed);
+      });
+    }
+    return rows;
+  }
+  function volumes() {
+    var seen = [];
+    state.rows.forEach(function (r) {
+      if (seen.indexOf(r.volume) < 0) seen.push(r.volume);
+    });
+    return seen;
+  }
+  function volumeLabel(v) {
+    var parts = String(v || "").replace(/\.[a-z0-9]+$/i, "").split(" - ");
+    var who = parts[0].replace(/^.*\bby\s+/i, "");
+    var vol = parts.length > 2 ? parts[parts.length - 1] : "";
+    if (who && vol) return who + " · " + vol;
+    return parts[0] || v;
+  }
+  function facetOptions(step) {
+    var probe = {};
+    STEPS.forEach(function (s) { probe[s.key] = state.hops[s.key]; });
+    probe[step.key] = null;
+    var counts = {};
+    state.rows.forEach(function (r) {
+      if (r.kind !== "technique" && step.key !== "volume") return;
+      if (!hopMatch(r, probe)) return;
+      if (state.kind === "concepts" && step.key !== "volume") return;
+      if (state.unreviewedOnly && r.status !== "unreviewed") return;
+      if (state.keyword && !keywordHit(r, state.keyword)) return;
+      var value = step.key === "end" ? endKey(r) : stripStar(step.get(r));
+      if (!value) return;
+      if (!counts[value]) counts[value] = { n: 0, starred: false };
+      counts[value].n += 1;
+      if (step.key === "end") {
+        if (hasStar(r.end_occupancy) || hasStar(r.end_position)) counts[value].starred = true;
+      } else if (step.key !== "volume" && hasStar(step.get(r))) counts[value].starred = true;
+    });
+    return Object.keys(counts).map(function (value) {
+      var c = counts[value];
+      var label = esc(hopLabel(step, value)) +
+        (c.starred ? ' <span class="pill pill-star">*</span>' : "");
+      return { value: value, n: c.n, label: label };
+    });
+  }
+  function rankedOpts(step, query) {
+    var opts = facetOptions(step);
+    var q = String(query || "").trim().toLowerCase();
+    if (q) {
+      opts = opts.filter(function (o) {
+        var label = hopLabel(step, o.value);
+        return label.toLowerCase().indexOf(q) >= 0 || String(o.value).toLowerCase().indexOf(q) >= 0;
+      });
+    }
+    opts.sort(function (a, b) { return b.n - a.n || String(a.value).localeCompare(String(b.value)); });
+    return opts;
+  }
+  function setHop(key, val, orAdd) {
+    var cur = hopList(state.hops[key]);
+    if (!val) state.hops[key] = null;
+    else if (orAdd) {
+      var i = cur.indexOf(val);
+      if (i >= 0) cur.splice(i, 1);
+      else cur.push(val);
+      state.hops[key] = cur.length ? cur : null;
+    } else if (cur.length === 1 && cur[0] === val) state.hops[key] = null;
+    else state.hops[key] = [val];
+    state.lastChanged = "hop " + key;
+    render();
+  }
+  function applyFind() {
+    var box = document.getElementById("findq");
+    if (box) {
+      if (state.findMode === "sentence") state.sentence = box.value;
+      else state.keyword = box.value;
+    }
+    if (state.findMode === "sentence") {
+      state.sentenceParsed = parseSentence(state.sentence);
+      state.lastChanged = state.sentenceParsed ? "sentence find" : "cleared sentence";
+    } else {
+      state.sentenceParsed = null;
+      state.lastChanged = state.keyword ? "words" : "cleared words";
+    }
+    render();
+  }
+  function pathMoves() {
+    var w = state.walk;
+    return seedNamedMoves().filter(function (m) {
+      if (w.occ && m.start_occupancy !== w.occ) return false;
+      if (w.start && m.start_position !== w.start) return false;
+      if (w.type && m.type_of_move !== w.type) return false;
+      if (w.endId && m.end_position !== w.endId) return false;
+      return true;
+    });
+  }
+  function setDraftFromRow(row) {
+    state.draft = emptyDraft();
+    if (!row) return;
+    var last = copiesOf(row.unique_identifier);
+    last = last.length ? last[last.length - 1] : null;
+    if (last) {
+      state.draft.namedMoveId = last.namedMoveId;
+      state.draft.systemIds = last.systemIds.slice();
+      state.draft.notes = last.notes;
+      state.draft.otherRuleset = last.otherRuleset;
+      state.draft.caveat = last.caveat;
+    }
+    state.draft.accNamedMove = row.title || "";
+    state.draft.accRuleset = row.ruleset || "";
+    state.draft.accMoveType = row.move_type || "";
+    state.draft.accStartOcc = row.start_occupancy || "";
+    state.draft.accStartPos = row.start_position || "";
+    state.draft.accEndOcc = row.end_occupancy || "";
+    state.draft.accEndPos = row.end_position || "";
+    state.draft.accIdeas = row.main_ideas || "";
+    state.draft.accConcept = row.concept || "";
+    state.draft.accSteps = row.status === "unreviewed" && row.kind === "technique"
+      ? presentSteps(row.technique_steps) : (row.technique_steps || "");
+    if (row.origin === "coach") {
+      state.draft.title = row.title;
+      state.draft.steps = row.technique_steps;
+    }
+  }
+  function openAuthor(id) {
+    var existing = null;
+    state.authoredList.forEach(function (r) { if (r.id === id) existing = r; });
+    state.authored = true;
+    state.authoredId = existing ? existing.id : "";
+    state.phase = "sitting";
+    state.section = "techniques";
+    state.selectedId = "";
+    state.force = null;
+    state.flash = "";
+    clearBanner();
+    state.nmQuery = "";
+    state.sysQuery = "";
+    state.draft = emptyDraft();
+    if (existing) {
+      state.draft.title = existing.title;
+      state.draft.accNamedMove = existing.title || "";
+      state.draft.accRuleset = existing.ruleset || "";
+      state.draft.accStartOcc = existing.start_occupancy || "";
+      state.draft.accMoveType = existing.move_type || "";
+      state.draft.accStartPos = existing.start_position || "";
+      state.draft.accEndOcc = existing.end_occupancy || "";
+      state.draft.accEndPos = existing.end_position || "";
+      state.draft.accIdeas = existing.main_ideas || "";
+      state.draft.accSteps = existing.steps || "";
+      state.draft.namedMoveId = existing.namedMoveId;
+      state.draft.systemIds = existing.systemIds.slice();
+      state.draft.notes = existing.notes;
+    }
+    state.lastChanged = existing ? "edit coach-authored" : "new coach-authored";
+    render();
+  }
+  function saveAuthor() {
+    readForm();
+    var title = String(state.draft.accNamedMove || "").trim();
+    if (!title) {
+      state.flash = "Enter a name before Curate.";
+      state.flashTone = "warn";
+      state.lastChanged = state.flash;
+      render();
+      var nameEl = document.getElementById("acc-named");
+      if (nameEl) {
+        nameEl.focus();
+        if (nameEl.scrollIntoView) nameEl.scrollIntoView({ block: "center" });
+      }
+      return;
+    }
+    var rec = {
+      id: state.authoredId || ("auth-" + (state.authoredList.length + 1)),
+      origin: "coach",
+      title: title,
+      ruleset: state.draft.accRuleset,
+      start_occupancy: state.draft.accStartOcc,
+      start_position: state.draft.accStartPos,
+      move_type: state.draft.accMoveType,
+      end_occupancy: state.draft.accEndOcc,
+      end_position: state.draft.accEndPos,
+      main_ideas: state.draft.accIdeas,
+      steps: state.draft.accSteps,
+      namedMoveId: state.draft.namedMoveId,
+      systemIds: state.draft.systemIds.slice(),
+      notes: state.draft.notes,
+      unique_identifier: ""
+    };
+    var at = -1;
+    state.authoredList.forEach(function (r, n) { if (r.id === rec.id) at = n; });
+    if (at >= 0) state.authoredList[at] = rec;
+    else state.authoredList.push(rec);
+    state.authoredId = rec.id;
+    state.draft.title = title;
+    returnToQueue("Curated " + title + ". " + placementLine() + " No unique identifier.");
+  }
+  function placementLine() {
+    var nm = state.draft.namedMoveId ? nmById(state.draft.namedMoveId) : null;
+    var names = state.draft.systemIds.map(function (id) {
+      var s = sysById(id);
+      return s ? s.name : "";
+    }).filter(Boolean);
+    if (nm && names.length) return "Linked to " + nm.name + ", on " + names.join(", ") + ".";
+    if (nm) return "Linked to " + nm.name + ".";
+    if (names.length) return "On " + names.join(", ") + ", with no named move.";
+    return "Off lessons. No named move and no system.";
+  }
+  function revealFlash() {
+    var el = document.getElementById("curate-flash");
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "center" });
+  }
+  function clearBanner() {
+    if (state.bannerTimer) clearTimeout(state.bannerTimer);
+    state.bannerTimer = 0;
+    state.banner = "";
+  }
+  function returnToQueue(message) {
+    state.phase = "queue";
+    state.authored = false;
+    state.section = "techniques";
+    state.flash = "";
+    state.flashTone = "ok";
+    state.banner = message;
+    state.lastChanged = message;
+    render();
+    var el = document.getElementById("queue-banner");
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "center" });
+    if (state.bannerTimer) clearTimeout(state.bannerTimer);
+    state.bannerTimer = setTimeout(function () {
+      state.bannerTimer = 0;
+      state.banner = "";
+      if (state.section === "techniques" && state.phase === "queue" && !state.authored) render();
+    }, 4000);
+  }
+  function seat(id, why) {
+    state.authored = false;
+    state.phase = "sitting";
+    state.section = "techniques";
+    state.selectedId = id;
+    state.force = null;
+    state.flash = "";
+    clearBanner();
+    setDraftFromRow(rowById(id));
+    state.lastChanged = why;
+    render();
+  }
+  function gotoSection(id, why) {
+    state.section = id;
+    state.force = null;
+    state.flash = "";
+    clearBanner();
+    if (id === "techniques") {
+      state.phase = "queue";
+      state.authored = false;
+    }
+    state.lastChanged = why || ("section " + id);
+    if (id === "systems" && !state.sysEditId && state.systems[0]) loadSys(state.systems[0].id);
+    if (id === "catalog" && !state.catalogEditId) pickFirstCatalog();
+    render();
+  }
+  function pushReturn(purpose) {
+    state.stack.push({
+      section: state.section,
+      selectedId: state.selectedId,
+      sysEditId: state.sysEditId,
+      purpose: purpose
+    });
+  }
+  function popReturn() {
+    var top = state.stack.pop();
+    if (!top) return null;
+    state.section = top.section;
+    if (top.selectedId) {
+      state.selectedId = top.selectedId;
+      setDraftFromRow(rowById(top.selectedId));
+    }
+    if (top.sysEditId) loadSys(top.sysEditId);
+    return top;
+  }
+  function loadSys(id) {
+    var s = sysById(id);
+    state.sysEditId = id;
+    state.sysName = s ? s.name : "";
+    state.sysMembers = s ? s.members.slice() : [];
+  }
+  function pickFirstCatalog() {
+    var list = catalogList();
+    state.catalogEditId = list[0] ? list[0].id : "";
+    state.catalogNewName = list[0] ? list[0].name : "";
+  }
+  function catalogList() {
+    if (state.catalogKind === "type") return state.types;
+    if (state.catalogKind === "submission") return state.submissions;
+    if (state.catalogKind === "named-move") return seedNamedMoves();
+    return state.positions;
+  }
+  function renameCatalog(id, newName) {
+    var name = String(newName || "").trim();
+    if (!name) return;
+    var slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    var kind = state.catalogKind;
+    var node = byId(catalogList(), id);
+    if (!node) return;
+    var oldId = node.id;
+    node.name = name;
+    if (kind !== "named-move") {
+      node.id = slug;
+      state.rows.forEach(function (r) {
+        if (r.status !== "reviewed") return;
+        if (r.start_position === oldId) r.start_position = slug;
+        if (stripStar(r.end_position) === oldId) r.end_position = slug;
+        if (r.move_type === oldId) r.move_type = slug;
+      });
+      state.namedMoves.forEach(function (m) {
+        if (m.start_position === oldId) m.start_position = slug;
+        if (m.end_position === oldId) m.end_position = slug;
+        if (m.type_of_move === oldId) m.type_of_move = slug;
+      });
+      state.catalogEditId = slug;
+    }
+    state.lastChanged = "renamed hop catalog " + oldId + " → " + name + "; reviewed hops updated";
+  }
+  function addCatalogValue(name) {
+    var n = String(name || "").trim();
+    if (!n) return null;
+    var slug = n.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    var rec;
+    if (state.catalogKind === "position") {
+      rec = { id: slug, name: n, family: "other" };
+      state.positions.push(rec);
+    } else if (state.catalogKind === "type") {
+      rec = { id: slug, name: n, occupancy: ["top", "bottom", "neutral"] };
+      state.types.push(rec);
+    } else if (state.catalogKind === "submission") {
+      rec = { id: slug, name: n };
+      state.submissions.push(rec);
+    } else {
+      rec = {
+        id: "nm-" + slug, name: n,
+        start_occupancy: state.walk.occ || "bottom",
+        start_position: state.walk.start || "closed-guard",
+        type_of_move: state.walk.type || "sweep",
+        end_occupancy: "top",
+        end_position: state.walk.endId || "mount",
+        end_kind: "position",
+        ruleset: "both"
+      };
+      state.namedMoves.push(rec);
+    }
+    state.catalogEditId = rec.id;
+    state.catalogNewName = rec.name;
+    return rec;
+  }
+  function writeAccept(row, stamp) {
+    if (!row || row.origin === "coach") return;
+    if (row.kind === "concept") {
+      row.concept = state.draft.accConcept;
+      row.title = state.draft.accConcept || row.title;
+    } else {
+      row.title = stamp ? stripStar(state.draft.accNamedMove) : state.draft.accNamedMove;
+      row.ruleset = stamp ? stripStar(state.draft.accRuleset) : state.draft.accRuleset;
+      row.move_type = stamp ? stripStar(state.draft.accMoveType) : state.draft.accMoveType;
+      row.start_occupancy = stamp ? stripStar(state.draft.accStartOcc) : state.draft.accStartOcc;
+      row.start_position = stamp ? stripStar(state.draft.accStartPos) : state.draft.accStartPos;
+      row.end_occupancy = stamp ? stripStar(state.draft.accEndOcc) : state.draft.accEndOcc;
+      row.end_position = stamp ? stripStar(state.draft.accEndPos) : state.draft.accEndPos;
+      row.technique_steps = state.draft.accSteps;
+      row.main_ideas = state.draft.accIdeas;
+    }
+    if (stamp) {
+      row.status = "reviewed";
+      if (!row.unique_identifier) {
+        row.unique_identifier = "f0e1d2c3-b4a5-4678-8910-" + String(state.curated.length + 11).padStart(12, "0");
+      }
+    }
+  }
+  function curateRow(row) {
+    if (!row || row.status !== "reviewed") return;
+    state.curated.push({
+      id: "ct-" + (state.curated.length + 1),
+      unique_identifier: row.unique_identifier,
+      rowId: row.id,
+      namedMoveId: state.draft.namedMoveId,
+      systemIds: state.draft.systemIds.slice(),
+      notes: state.draft.notes,
+      otherRuleset: state.draft.otherRuleset,
+      caveat: state.draft.caveat,
+      origin: row.origin || "index",
+      title: row.title
+    });
+  }
+
+  function withCurrent(items, current) {
+    var ids = items.map(function (it) { return it.id; });
+    if (current && ids.indexOf(current) < 0) return [{ id: current, name: current + " (current)" }].concat(items);
+    return items;
+  }
+  function accSelect(id, label, value, items) {
+    var opts = withCurrent(items, value).map(function (it) {
+      return '<option value="' + esc(it.id) + '"' + (it.id === value ? " selected" : "") + ">" + esc(it.name) + "</option>";
+    }).join("");
+    return '<label>' + esc(label) + "<select id=\"" + id + "\"><option value=\"\">(choose)</option>" + opts +
+      '<option value="__add__">Add new to hop catalog…</option></select></label>';
+  }
+  function occupancyItems() {
+    return [{ id: "top", name: "top" }, { id: "bottom", name: "bottom" }, { id: "neutral", name: "neutral" }];
+  }
+  function rulesetItems() {
+    return [{ id: "gi", name: "gi" }, { id: "no-gi", name: "no-gi" }, { id: "both", name: "both" }];
+  }
+  function typeItems(occ) {
+    return state.types.filter(function (t) { return typeOk(occ, t); }).map(function (t) {
+      return { id: t.id, name: t.name };
+    });
+  }
+  function positionItems() {
+    return state.positions.map(function (p) { return { id: p.id, name: p.name }; });
+  }
+  function namedHopItems() {
+    return seedNamedMoves().map(function (m) { return { id: m.name, name: m.name }; });
+  }
+
+  function jobbarHtml() {
+    var inner = "";
+    if (state.force && state.force.stage === "accept") inner = '<span class="pill pill-inner">Accept</span>';
+    else inner = '<span class="pill pill-inner">' + esc(SECTIONS.filter(function (s) { return s.id === state.section; })[0].label) + "</span>";
+    return (
+      '<div class="jobbar"><h2>Curate</h2><div class="jobs">' +
+        '<span class="muted">Accept</span><strong>Curate</strong><span class="muted">Build a unit</span>' +
+        inner + "</div></div>"
+    );
+  }
+  function returnBarHtml() {
+    if (!state.stack.length) return "";
+    var top = state.stack[state.stack.length - 1];
+    var msg = top.purpose === "pick-system"
+      ? "Creating a catalog system. Save returns to the technique sitting."
+      : top.purpose === "add-seed"
+        ? "Adding a hop catalog value. Save returns to Accept and selects it."
+        : "Return to the previous Curate task on Save.";
+    return '<div class="return-bar">' + esc(msg) +
+      ' <button type="button" data-act="cancel-return">Cancel</button></div>';
+  }
+  function chromeHtml() {
+    return (
+      '<div class="chrome"><h3>Prototype scenarios</h3><div class="chips">' +
+        '<button type="button" data-act="from-accept">After Save and Accept</button>' +
+        '<button type="button" data-act="authored">New technique</button>' +
+        '<button type="button" data-act="reset">Reset sample</button>' +
+      "</div></div>"
+    );
+  }
+  function sectionButtons(cls) {
+    return '<div class="' + cls + '">' + SECTIONS.map(function (s) {
+      return '<button type="button" class="' + (state.section === s.id ? "active" : "") + '" data-section="' + s.id + '">' + esc(s.label) + "</button>";
+    }).join("") + "</div>";
+  }
+  function hopValueButtons(step, opts) {
+    var chosen = hopList(state.hops[step.key]).map(stripStar);
+    return opts.map(function (o) {
+      var on = chosen.indexOf(o.value) >= 0;
+      return '<button type="button" class="' + (on ? "active" : "") + '" data-hop="' + step.key + '" data-val="' + esc(o.value) + '">' +
+        o.label + ' <span class="count">' + o.n + "</span></button>";
+    }).join("");
+  }
+  function hopAccordionHtml() {
+    var field = STEPS.filter(function (s) { return s.key === state.hopField; })[0] || STEPS[4];
+    var opts = rankedOpts(field, LONG_HOPS[field.key] ? state.hopQuery : "");
+    var limit = LONG_HOPS[field.key] ? 20 : 40;
+    var shown = opts.slice(0, limit);
+    var nav = STEPS.map(function (step) {
+      var n = rankedOpts(step, "").length;
+      return '<button type="button" class="' + (step.key === field.key ? "active" : "") + '" data-hop-field="' + step.key + '">' +
+        esc(step.label) + ' <span class="n">' + n + "</span></button>";
+    }).join("");
+    var filter = LONG_HOPS[field.key]
+      ? '<input type="search" id="hopq" placeholder="Filter remaining ' + esc(field.label.toLowerCase()) + ' values" value="' + esc(state.hopQuery) + '" />'
+      : "";
+    var more = opts.length > shown.length
+      ? '<p class="count">Showing ' + shown.length + " of " + opts.length + " remaining. Type to narrow.</p>"
+      : '<p class="count">' + opts.length + " remaining</p>";
+    var nMove = rankedOpts(STEPS[4], "").length;
+    var nPos = rankedOpts(STEPS[1], "").length;
+    return (
+      '<div class="hop-acc">' +
+        '<div class="hop-acc-nav">' + nav + "</div>" +
+        '<div class="hop-acc-body">' +
+          '<p class="hop-caption">Same hop browse as Accept. One field open. Remaining names ' + nMove +
+            ", start position " + nPos + ". Click again to clear. Ctrl+click ORs inside a hop. A star marks a value still on an unreviewed row.</p>" +
+          filter + more +
+          '<div class="hop-values">' + (hopValueButtons(field, shown) || '<p class="muted">No remaining values.</p>') + "</div>" +
+        "</div></div>"
+    );
+  }
+  function hopChipsHtml() {
+    var chips = [];
+    STEPS.forEach(function (step) {
+      hopList(state.hops[step.key]).forEach(function (val) {
+        var label = hopLabel(step, val);
+        chips.push(
+          '<button type="button" class="chip-x active" data-chip-off="' + step.key + '" data-val="' + esc(val) + '">' +
+            esc(step.label) + ": " + esc(label) + " ×</button>"
+        );
+      });
+    });
+    function segButton(on, attrs, text) {
+      return '<button type="button" class="' + (on ? "active" : "") + '" ' + attrs + ">" + text + "</button>";
+    }
+    function group(label, buttons) {
+      return '<div class="filter-group"><p class="filter-label">' + esc(label) + '</p><div class="seg">' + buttons + "</div></div>";
+    }
+    var show = segButton(state.kind === "both", 'data-kind="both"', "All") +
+      segButton(state.kind === "techniques", 'data-kind="techniques"', "Techniques") +
+      segButton(state.kind === "concepts", 'data-kind="concepts"', "Concepts");
+    var status = segButton(!state.unreviewedOnly, 'data-act="status-all"', "All") +
+      segButton(state.unreviewedOnly, 'data-act="status-unreviewed"', "Unreviewed");
+    var selected = chips.length
+      ? group("Selected hops", chips.join("") + '<button type="button" data-act="clear-hops">Clear</button>')
+      : "";
+    return (
+      '<div class="filter-bar">' +
+        group("Show", show) +
+        group("Status", status) +
+        selected +
+        '<div class="seg">' + segButton(state.hopDrawer, 'data-act="drawer"', "Advanced Search") + "</div>" +
+      "</div>"
+    );
+  }
+  function findWellHtml() {
+    var q = state.findMode === "sentence" ? state.sentence : state.keyword;
+    var ph = state.findMode === "sentence"
+      ? "A sentence, such as Marcelo butterfly sweep"
+      : "Words in the name, steps, concept, instructor…";
+    return (
+      '<div class="find-well">' +
+        '<h3 class="find-title">Find</h3>' +
+        '<div class="look">' +
+          '<input type="search" id="findq" aria-label="Find" placeholder="' + esc(ph) + '" value="' + esc(q) + '" />' +
+          '<div class="modes">' +
+            '<button type="button" data-find-mode="words"' + (state.findMode === "words" ? ' class="active"' : "") + ">Words</button>" +
+            '<button type="button" data-find-mode="sentence"' + (state.findMode === "sentence" ? ' class="active"' : "") + ">Sentence</button>" +
+          "</div>" +
+          '<button type="button" class="ok find" data-act="find">Find</button>' +
+        "</div>" +
+        hopChipsHtml() +
+        (state.hopDrawer ? hopAccordionHtml() : "") +
+      "</div>"
+    );
+  }
+  function rowButtons(rows) {
+    if (!rows.length) return '<p class="muted">No matching techniques or concepts. Clear hops or look for something else.</p>';
+    return '<div class="row-list">' + rows.map(function (r) {
+      var flag = r.status === "unreviewed" ? '<span class="pill pill-flag">unreviewed</span> ' : '<span class="pill pill-ok">accepted</span> ';
+      var rs = r.ruleset === "gi" ? '<span class="pill pill-gi">gi</span> ' : (r.ruleset === "no-gi" ? '<span class="pill pill-nogi">no-gi</span> ' : "");
+      var sel = !state.authored && r.id === state.selectedId ? " selected" : "";
+      return '<button type="button" class="row' + sel + '" data-seat="' + esc(r.id) + '"><h4>' +
+        flag + '<span class="pill pill-kind">' + esc(r.kind) + "</span> " + rs + esc(r.title) + "</h4>" +
+        '<div class="meta">' + esc(r.instructor) + " · " + esc(r.chapter_title) + "</div></button>";
+    }).join("") + "</div>";
+  }
+  function flashHtml() {
+    if (!state.flash) return "";
+    var tone = state.flashTone === "warn" ? " flash-warn" : "";
+    return '<p class="flash' + tone + '" id="curate-flash" role="status">' + esc(state.flash) + "</p>";
+  }
+  function acceptFieldsHtml() {
+    var nameWarn = state.authored && state.flashTone === "warn" && !String(state.draft.accNamedMove || "").trim()
+      ? '<span class="field-error">Enter a name before Curate.</span>' : "";
+    return (
+      '<div class="form-grid">' +
+        '<label>Name<input id="acc-named" value="' + esc(state.draft.accNamedMove) + '" />' + nameWarn + "</label>" +
+        accSelect("acc-ruleset", "Ruleset", state.draft.accRuleset, rulesetItems()) +
+        accSelect("acc-start-occ", "Start occupancy", state.draft.accStartOcc, occupancyItems()) +
+        accSelect("acc-type", "Type of move", state.draft.accMoveType, typeItems(state.draft.accStartOcc)) +
+        accSelect("acc-start-pos", "Start position", state.draft.accStartPos, positionItems()) +
+        accSelect("acc-end-occ", "End occupancy", state.draft.accEndOcc, occupancyItems()) +
+        accSelect("acc-end-pos", "End position", state.draft.accEndPos, positionItems()) +
+        '<label class="wide">Main ideas<textarea id="acc-ideas">' + esc(state.draft.accIdeas) + "</textarea></label>" +
+        '<label class="wide">Steps<textarea id="acc-steps">' + esc(state.draft.accSteps) + "</textarea></label>" +
+      "</div>"
+    );
+  }
+  function acceptEditorHtml(row) {
+    if (row.kind === "concept") {
+      return '<p class="muted">Concepts have no hop fields.</p>' +
+        '<div class="form-grid"><label class="wide">Concept<textarea id="acc-concept">' + esc(state.draft.accConcept) + "</textarea></label></div>" +
+        '<div class="save-bar"><button type="button" data-act="save-accept">Save</button><button type="button" class="ok" data-act="accept">Save and Accept</button></div>';
+    }
+    return (
+      '<p class="muted">Accept corrects this technique’s name and its hops. The named-move link is assigned later, on Curate.</p>' +
+      acceptFieldsHtml() +
+      '<div class="save-bar"><button type="button" data-act="save-accept">Save</button><button type="button" class="ok" data-act="accept">Save and Accept</button></div>'
+    );
+  }
+  function rankedNamedMoves() {
+    var q = state.nmQuery.trim().toLowerCase();
+    var row = selected();
+    return seedNamedMoves().filter(function (m) {
+      if (q) return m.name.toLowerCase().indexOf(q) !== -1;
+      if (row && row.start_occupancy && m.start_occupancy !== row.start_occupancy) return false;
+      if (row && row.start_position && m.start_position !== row.start_position) return false;
+      if (row && row.move_type && m.type_of_move !== row.move_type) return false;
+      return true;
+    });
+  }
+  function rankedSystems() {
+    var q = (document.getElementById("sys-query") ? document.getElementById("sys-query").value : state.sysQuery || "").trim().toLowerCase();
+    q = (state.sysQuery || "").trim().toLowerCase();
+    return state.systems.filter(function (s) {
+      return !q || s.name.toLowerCase().indexOf(q) !== -1;
+    });
+  }
+  function titleCase(s) {
+    return String(s || "").toLowerCase().replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+  }
+  function placeBundle(row) {
+    var chosen = state.draft.namedMoveId ? nmById(state.draft.namedMoveId) : null;
+    var query = state.nmQuery.trim();
+    var nmHits = query ? rankedNamedMoves().slice(0, 6).map(function (m) {
+      return '<button type="button" data-pick-nm="' + esc(m.id) + '">' + esc(m.name) +
+        '<span class="meta">' + esc(titleCase(m.start_occupancy) + " · " + posName(m.start_position) + " · " + titleCase(m.type_of_move)) + "</span></button>";
+    }).join("") : "";
+    var sysQuery = (state.sysQuery || "").trim();
+    var sysHits = rankedSystems().filter(function (s) {
+      return !sysQuery || s.name.toLowerCase().indexOf(sysQuery.toLowerCase()) !== -1;
+    }).slice(0, 6).map(function (s) {
+      var on = state.draft.systemIds.indexOf(s.id) !== -1;
+      return '<button type="button" class="' + (on ? "active" : "") + '" data-sys-toggle="' + esc(s.id) + '">' +
+        esc(s.name) + (on ? '<span class="meta">Added</span>' : "") + "</button>";
+    }).join("");
+    var suggestions = row && (row.title || row.concept) ? suggestedNamedMoves(row) : [];
+    var suggestHtml = suggestions.length
+      ? '<div class="suggest-row">' + suggestions.map(function (x) {
+          var on = x.move.id === state.draft.namedMoveId ? " active" : "";
+          return '<button type="button" class="' + on + '" data-pick-nm="' + esc(x.move.id) + '">' +
+            esc(x.move.name) + '<span class="pct">' + Math.round(x.score * 100) + "%</span></button>";
+        }).join("") + "</div>"
+      : "";
+    var chosenHtml = chosen
+      ? '<div class="chosen-line"><span class="nm-name">' + esc(chosen.name) + '</span><button type="button" class="linkish" data-act="clear-nm">Clear</button></div>'
+      : "";
+    return placeFields(chosenHtml, suggestHtml, query, nmHits, sysHits);
+  }
+  function placeFields(chosenHtml, suggestHtml, query, nmHits, sysHits) {
+    return (
+      '<section class="place">' +
+        "<h4>Where this goes</h4>" +
+        '<p class="hint">Link one named move, or add a system. Leave both empty to keep it off lessons.</p>' +
+        '<div class="place-grid">' +
+          "<div>" +
+            '<p class="field-name">Named move</p>' +
+            chosenHtml +
+            suggestHtml +
+            '<input type="search" id="nm-query" placeholder="Search named moves" value="' + esc(state.nmQuery) + '" />' +
+            (query ? '<div class="choice-list">' + (nmHits || '<p class="hint">No named move with that name.</p>') + "</div>" : '<p class="hint">The catalog stays closed until you search.</p>') +
+          "</div>" +
+          "<div>" +
+            '<p class="field-name">System</p>' +
+            (sysHits ? '<div class="choice-list">' + sysHits + "</div>" : '<p class="hint">No system with that name.</p>') +
+            '<input type="search" id="sys-query" placeholder="Search systems" value="' + esc(state.sysQuery || "") + '" style="margin-top:.7rem" />' +
+            '<p class="hint" style="margin-top:.55rem"><button type="button" class="linkish" data-act="detour-sys">New system</button>. Save there, and this sitting comes back.</p>' +
+          "</div>" +
+        "</div>" +
+      "</section>"
+    );
+  }
+  function curateSittingHtml(row) {
+    var kindWord = row.kind === "concept" ? "Concept" : "Technique";
+    var byline = [row.instructor, titleCase(row.chapter_title), titleCase(row.ruleset)].filter(Boolean).join(" · ");
+    var teach = row.kind === "concept" ? row.concept : row.technique_steps;
+    return (
+      '<header class="subject">' +
+        '<p class="kicker">' + kindWord + " · Accepted</p>" +
+        "<h3>" + esc(row.title) + "</h3>" +
+        '<p class="byline">' + esc(byline) + "</p>" +
+        '<p class="statement">' + esc(teach) + "</p>" +
+      "</header>" +
+      placeBundle(row) +
+      '<footer class="commit">' +
+        '<label class="wide" style="width:100%">Notes<textarea id="notes" placeholder="Your words on this use.">' + esc(state.draft.notes) + "</textarea></label>" +
+        flashHtml() +
+        '<button type="button" class="ok" data-act="curate">Curate</button>' +
+      "</footer>"
+    );
+  }
+  function authorSittingHtml() {
+    var saved = state.authoredId ? '<p class="byline">Saved on this Curate record. No unique identifier.</p>' : "";
+    return (
+      saved +
+      acceptFieldsHtml() +
+      placeBundle(selected()) +
+      '<footer class="commit">' +
+        '<label class="wide" style="width:100%">Notes<textarea id="notes" placeholder="Your words on this use.">' + esc(state.draft.notes) + "</textarea></label>" +
+        flashHtml() +
+        '<button type="button" class="ok" data-act="save-author">Curate</button>' +
+      "</footer>"
+    );
+  }
+  function sittingHtml() {
+    if (state.authored) return '<div class="sitting">' + authorSittingHtml() + "</div>";
+    var row = selected();
+    if (!row) return '<div class="sitting"><p class="muted">Pick a technique or concept.</p></div>';
+    if (row.status === "unreviewed" || (state.force && state.force.stage === "accept")) {
+      return '<div class="sitting"><h3>' + esc(row.title) + '</h3>' +
+        '<div class="chips"><span class="pill pill-flag">unreviewed</span><span class="pill pill-inner">Accept</span></div>' +
+        '<div class="next-step">Accept this row here, then Curate. Same editor as Accept home.</div>' +
+        acceptEditorHtml(row) + "</div>";
+    }
+    return '<div class="sitting">' + curateSittingHtml(row) + "</div>";
+  }
+  function pathHtml() {
+    var w = state.walk;
+    function col(title, key, items) {
+      var btns = items.map(function (it) {
+        var on = (key === "end" ? w.endId === it.id : w[key] === it.id) ? " active" : "";
+        var attr = key === "end" ? 'data-walk="end" data-kind="position" data-val="' + esc(it.id) + '"' : 'data-walk="' + key + '" data-val="' + esc(it.id) + '"';
+        return '<button type="button" class="' + on + '" ' + attr + ">" + esc(it.name) + "</button>";
+      }).join("");
+      return '<div class="col"><h3>' + esc(title) + "</h3>" + btns + "</div>";
+    }
+    var leaves = pathMoves().map(function (m) {
+      return '<button type="button" data-pick-nm="' + esc(m.id) + '">' + esc(m.name) + "</button>";
+    }).join("") || '<p class="muted">No named move on this path. Add one below.</p>';
+    return (
+      '<div class="panel"><h3>Named moves on this path</h3>' +
+        '<p class="muted">Discovery pane. Clicking a hop also filters the Techniques queue. Add a missing hop value here.</p>' +
+        '<div class="path">' +
+          col("Start occupancy", "occ", occupancyItems()) +
+          col("Start position", "start", positionItems()) +
+          col("Type of move", "type", typeItems(w.occ)) +
+          col("End", "end", positionItems().concat(state.submissions.map(function (s) { return { id: s.id, name: "Submission · " + s.name }; }))) +
+        "</div>" +
+        '<div class="save-bar"><input id="nm-name" placeholder="New named-move name" value="' + esc(w.name) + '" />' +
+          '<button type="button" class="ok" data-act="save-nm">Add named move</button>' +
+          '<button type="button" data-act="add-pos">Add position to hop catalog</button></div>' +
+        "<h3>Leaves</h3>" + leaves + "</div>"
+    );
+  }
+  function systemsHtml() {
+    var list = state.systems.map(function (s) {
+      return '<button type="button" class="row' + (s.id === state.sysEditId ? " selected" : "") + '" data-edit-sys="' + esc(s.id) + '"><h4>' +
+        esc(s.name) + '</h4><div class="meta">' + s.members.length + " named-move members</div></button>";
+    }).join("");
+    var members = state.sysMembers.map(function (id) {
+      var m = nmById(id);
+      return '<span class="pill pill-inner">' + esc(m ? m.name : id) + '</span><button type="button" data-drop-member="' + esc(id) + '">×</button>';
+    }).join("");
+    var q = (state.techMemberQuery || "").toLowerCase();
+    var techs = state.rows.filter(function (r) {
+      return !q || (r.title + " " + r.instructor).toLowerCase().indexOf(q) !== -1;
+    }).slice(0, 12).map(function (r) {
+      return '<button type="button" data-member-tech="' + esc(r.id) + '">' +
+        (r.status === "unreviewed" ? '<span class="pill pill-flag">unreviewed</span> ' : '<span class="pill pill-ok">accepted</span> ') +
+        esc(r.title) + "</button>";
+    }).join("");
+    var force = "";
+    if (state.force && state.force.purpose === "system-member") {
+      var row = rowById(state.force.rowId);
+      force = '<div class="next-step">This member is unreviewed. Accept, then Curate onto a named move. That named move joins the system.</div>' +
+        (row ? sittingHtml() : "");
+    }
+    return (
+      '<div class="panel"><h3>Systems</h3>' +
+        '<p class="muted">A catalog system is two or more named moves. Pick techniques or concepts to supply those named moves. Unreviewed rows run Accept then Curate first.</p>' +
+        '<div class="a-main">' +
+          "<div><button type=\"button\" data-act=\"new-sys\">New system</button><div class=\"row-list\">" + list + "</div></div>" +
+          "<div>" +
+            '<div class="form-grid">' +
+              '<label class="wide">System name<input id="sys-name" value="' + esc(state.sysName) + '" /></label>' +
+              '<label class="wide">Named-move members<div class="chips">' + (members || '<span class="muted">None yet</span>') + "</div></label>" +
+              '<label class="wide">Add from techniques/concepts<input type="search" id="tech-member-query" placeholder="Search reviewed and unreviewed" value="' + esc(state.techMemberQuery || "") + '" /></label>' +
+            "</div>" +
+            '<div class="nm-hits">' + techs + "</div>" +
+            (state.sysMembers.length < 2 ? '<p class="muted">Need two named-move members.</p>' : "") +
+            force +
+            '<div class="save-bar"><button type="button" class="ok" data-act="save-sys">Save system</button>' +
+              (state.sysEditId ? '<button type="button" data-act="delete-sys">Delete</button>' : "") + "</div>" +
+          "</div></div></div>"
+    );
+  }
+  function catalogHtml() {
+    var kinds = [
+      { id: "position", label: "Positions" },
+      { id: "type", label: "Types of move" },
+      { id: "submission", label: "Submissions" },
+      { id: "named-move", label: "Named moves" }
+    ];
+    var list = catalogList().map(function (n) {
+      return '<button type="button" class="row' + (n.id === state.catalogEditId ? " selected" : "") + '" data-edit-cat="' + esc(n.id) + '"><h4>' +
+        esc(n.name) + "</h4></button>";
+    }).join("");
+    var node = byId(catalogList(), state.catalogEditId);
+    return (
+      '<div class="panel"><h3>Hop catalog</h3>' +
+        '<p class="muted">These values fill Accept hop fields. Renaming a value updates every reviewed technique that uses it. Occupancy and ruleset stay fixed glossary lists.</p>' +
+        '<div class="chips">' + kinds.map(function (k) {
+          return '<button type="button" class="' + (state.catalogKind === k.id ? "active" : "") + '" data-cat-kind="' + k.id + '">' + esc(k.label) + "</button>";
+        }).join("") + "</div>" +
+        '<div class="a-main" style="margin-top:.5rem">' +
+          "<div class=\"row-list\">" + list + "</div>" +
+          "<div>" +
+            (node ? '<label>Name<input id="cat-name" value="' + esc(state.catalogNewName || node.name) + '" /></label>' +
+              '<div class="save-bar"><button type="button" class="ok" data-act="rename-cat">Save name (updates reviewed hops)</button>' +
+              '<button type="button" data-act="add-cat">Add new</button></div>' : '<p class="muted">Pick a value.</p>') +
+            '<p class="muted">From Accept, Add new to hop catalog… lands here and returns with the new value selected.</p>' +
+          "</div></div></div>"
+    );
+  }
+
+  function authoredListHtml() {
+    var list = state.authoredList.map(function (r) {
+      var nm = r.namedMoveId ? nmById(r.namedMoveId) : null;
+      var home = nm ? nm.name : (r.systemIds.length ? "On a system" : "Off lessons");
+      return '<button type="button" class="row" data-author="' + esc(r.id) + '"><h4>' + esc(r.title) +
+        '</h4><div class="meta">Coach-authored · ' + esc(home) + "</div></button>";
+    }).join("");
+    return (
+      '<div class="authored-block">' +
+        '<div class="authored-head"><h3>Coach-authored</h3><button type="button" data-act="authored">New technique</button></div>' +
+        '<p class="hint">Created in Curate. The teaching body stays on this record. No Accept, and no unique identifier.</p>' +
+        (list ? '<div class="row-list">' + list + "</div>" : '<p class="muted">None yet.</p>') +
+      "</div>"
+    );
+  }
+  function techniquesHtml() {
+    var open = state.phase === "sitting" && (state.authored || selected());
+    if (open) {
+      return '<p class="back-row"><button type="button" data-act="back-queue">← Back to queue</button>' +
+        ' <span class="muted">Filters stay put.</span></p>' + sittingHtml();
+    }
+    var rows = matchingRows();
+    var visible = rows.slice(0, 40);
+    return (
+      '<div class="tech-home">' +
+        findWellHtml() +
+        '<div class="tech-queue">' +
+          "<h3>Queue · " + rows.length + (rows.length > 40 ? " · showing 40" : "") + "</h3>" +
+          '<p class="muted">Open one row. Unreviewed opens Accept. Accepted opens Curate.</p>' +
+          (state.banner ? '<p class="queue-banner" id="queue-banner" role="status">' + esc(state.banner) + "</p>" : "") +
+          rowButtons(visible) +
+        "</div>" +
+        authoredListHtml() +
+        "</div>"
+    );
+  }
+  function pageHtml() {
+    var body = state.section === "systems" ? systemsHtml()
+      : state.section === "catalog" ? catalogHtml()
+      : techniquesHtml();
+    return '<div class="coach">' + jobbarHtml() + chromeHtml() + returnBarHtml() +
+      sectionButtons("section-tabs") + body + "</div>";
+  }
+  function stateHtml() {
+    var row = state.phase === "sitting" ? selected() : null;
+    var hops = STEPS.map(function (s) {
+      var list = hopList(state.hops[s.key]);
+      if (!list.length) return "";
+      return s.label + " " + list.map(function (v) {
+        return s.key === "end" ? prettyEnd(v) : pretty(v);
+      }).join(" or ");
+    }).filter(Boolean).join(" · ");
+    return "<h2>State after last action</h2><dl class=\"state-grid\">" +
+      "<div><dt>Section</dt><dd>" + esc(state.section) + "</dd></div>" +
+      "<div><dt>Phase</dt><dd>" + esc(state.phase) + "</dd></div>" +
+      "<div><dt>Sitting</dt><dd>" + esc(row ? row.id : "queue") + "</dd></div>" +
+      "<div><dt>Kind</dt><dd>" + esc(state.kind) + "</dd></div>" +
+      "<div><dt>Unreviewed</dt><dd>" + (state.unreviewedOnly ? "yes" : "no") + "</dd></div>" +
+      "<div><dt>Hops</dt><dd>" + esc(hops || "none") + "</dd></div>" +
+      "<div><dt>Coach-authored</dt><dd>" + state.authoredList.length + "</dd></div>" +
+      "<div><dt>Stack</dt><dd>" + state.stack.length + "</dd></div>" +
+      "<div><dt>Last change</dt><dd>" + esc(state.lastChanged) + "</dd></div></dl>";
+  }
+
+  function readForm() {
+    function val(id) { var el = document.getElementById(id); return el ? el.value : null; }
+    var map = {
+      "acc-named": "accNamedMove", "acc-ruleset": "accRuleset", "acc-type": "accMoveType",
+      "acc-start-occ": "accStartOcc", "acc-start-pos": "accStartPos", "acc-end-occ": "accEndOcc",
+      "acc-end-pos": "accEndPos", "acc-steps": "accSteps", "acc-ideas": "accIdeas", "acc-concept": "accConcept",
+      notes: "notes", "auth-title": "title", "auth-steps": "steps",
+      "sys-name": "sysNameHold", "nm-query": "nmQuery", "sys-query": "sysQuery",
+      "tech-member-query": "techMemberQuery", "cat-name": "catalogNewName", "nm-name": "walkName"
+    };
+    Object.keys(map).forEach(function (id) {
+      var v = val(id);
+      if (v == null) return;
+      if (id === "sys-name") state.sysName = v;
+      else if (id === "nm-query") state.nmQuery = v;
+      else if (id === "sys-query") state.sysQuery = v;
+      else if (id === "tech-member-query") state.techMemberQuery = v;
+      else if (id === "cat-name") state.catalogNewName = v;
+      else if (id === "nm-name") state.walk.name = v;
+      else state.draft[map[id]] = v;
+    });
+  }
+  function startAddSeed(field) {
+    var kind = "position";
+    if (field === "acc-type") kind = "type";
+    if (field === "acc-named") kind = "named-move";
+    pushReturn("add-seed");
+    state.stack[state.stack.length - 1].field = field;
+    state.section = "catalog";
+    state.catalogKind = kind;
+    state.catalogEditId = "";
+    state.catalogNewName = "";
+    state.lastChanged = "detour add hop catalog from Accept";
+    render();
+  }
+  function afterAccept(row) {
+    if (state.force && state.force.purpose === "system-member") {
+      state.force.stage = "curate";
+      state.lastChanged = "accepted; curate onto a named move for the system";
+      render();
+      return;
+    }
+    setDraftFromRow(row);
+    state.lastChanged = "Save and Accept; unique identifier minted";
+    render();
+  }
+  function addTechAsMember(id) {
+    var row = rowById(id);
+    if (!row) return;
+    if (row.status === "unreviewed") {
+      state.force = { rowId: id, stage: "accept", purpose: "system-member" };
+      state.selectedId = id;
+      setDraftFromRow(row);
+      state.lastChanged = "unreviewed member: Accept then Curate";
+      render();
+      return;
+    }
+    var copies = copiesOf(row.unique_identifier);
+    var last = copies.length ? copies[copies.length - 1] : null;
+    if (last && last.namedMoveId) {
+      if (state.sysMembers.indexOf(last.namedMoveId) < 0) state.sysMembers.push(last.namedMoveId);
+      state.lastChanged = "added named-move member from curated technique";
+      render();
+      return;
+    }
+    state.force = { rowId: id, stage: "curate", purpose: "system-member" };
+    state.selectedId = id;
+    setDraftFromRow(row);
+    state.lastChanged = "reviewed but no named-move: Curate first";
+    render();
+  }
+
+  function onClick(e) {
+    var t = e.target.closest("[data-act],[data-seat],[data-section],[data-author],[data-hop],[data-hop-field],[data-find-mode],[data-kind],[data-volume],[data-chip-off],[data-walk],[data-pick-nm],[data-sys-toggle],[data-edit-sys],[data-member-tech],[data-drop-member],[data-cat-kind],[data-edit-cat]");
+    if (!t) return;
+    readForm();
+    if (t.dataset.section) { gotoSection(t.dataset.section); return; }
+    if (t.dataset.seat) { seat(t.dataset.seat, "seat " + t.dataset.seat); return; }
+    if (t.dataset.author) { openAuthor(t.dataset.author); return; }
+    if (t.dataset.chipOff) { setHop(t.dataset.chipOff, t.dataset.val || null, true); return; }
+    if (t.dataset.hopField) {
+      state.hopField = t.dataset.hopField;
+      state.hopQuery = "";
+      state.lastChanged = "hop field " + state.hopField;
+      render();
+      return;
+    }
+    if (t.dataset.findMode) {
+      state.findMode = t.dataset.findMode;
+      state.lastChanged = "find mode " + state.findMode;
+      render();
+      return;
+    }
+    if (t.dataset.kind === "both" || t.dataset.kind === "techniques" || t.dataset.kind === "concepts") {
+      state.kind = t.dataset.kind;
+      state.lastChanged = "kind " + state.kind;
+      render();
+      return;
+    }
+    if (t.hasAttribute("data-volume")) {
+      state.volume = t.getAttribute("data-volume") || "";
+      state.lastChanged = "volume";
+      render();
+      return;
+    }
+    if (t.dataset.hop) { setHop(t.dataset.hop, t.dataset.val, e.ctrlKey || e.metaKey); return; }
+    if (t.dataset.walk) {
+      if (t.dataset.walk === "end") { state.walk.endKind = "position"; state.walk.endId = t.dataset.val; }
+      else state.walk[t.dataset.walk] = t.dataset.val;
+      state.lastChanged = "path hop " + t.dataset.walk;
+      render();
+      return;
+    }
+    if (t.dataset.pickNm) {
+      state.draft.namedMoveId = t.dataset.pickNm;
+      if (state.force && state.force.purpose === "system-member" && state.force.stage === "curate") {
+        if (state.sysMembers.indexOf(t.dataset.pickNm) < 0) state.sysMembers.push(t.dataset.pickNm);
+        curateRow(rowById(state.force.rowId));
+        state.force = null;
+        state.section = "systems";
+        state.flash = "Curated onto " + ((nmById(t.dataset.pickNm) || {}).name || "that named move") + " and added to the system.";
+        state.flashTone = "ok";
+        state.lastChanged = state.flash;
+      } else {
+        var picked = nmById(t.dataset.pickNm);
+        state.flash = "Named move set to " + (picked ? picked.name : "that move") + ". Curate saves this link.";
+        state.flashTone = "ok";
+        state.lastChanged = state.flash;
+      }
+      render();
+      return;
+    }
+    if (t.dataset.sysToggle) {
+      var sid = t.dataset.sysToggle;
+      var sys = sysById(sid);
+      var sysName = sys ? sys.name : sid;
+      var i = state.draft.systemIds.indexOf(sid);
+      if (i >= 0) {
+        state.draft.systemIds.splice(i, 1);
+        state.flash = "Removed " + sysName + ".";
+      } else {
+        state.draft.systemIds.push(sid);
+        state.flash = "Added " + sysName + ". Curate saves this.";
+      }
+      state.flashTone = "ok";
+      state.lastChanged = state.flash;
+      render();
+      return;
+    }
+    if (t.dataset.editSys) { loadSys(t.dataset.editSys); state.lastChanged = "edit system"; render(); return; }
+    if (t.dataset.memberTech) { addTechAsMember(t.dataset.memberTech); return; }
+    if (t.dataset.dropMember) {
+      state.sysMembers = state.sysMembers.filter(function (id) { return id !== t.dataset.dropMember; });
+      state.lastChanged = "drop member";
+      render();
+      return;
+    }
+    if (t.dataset.catKind) {
+      state.catalogKind = t.dataset.catKind;
+      pickFirstCatalog();
+      state.lastChanged = "hop catalog kind";
+      render();
+      return;
+    }
+    if (t.dataset.editCat) {
+      state.catalogEditId = t.dataset.editCat;
+      var n = byId(catalogList(), state.catalogEditId);
+      state.catalogNewName = n ? n.name : "";
+      state.lastChanged = "edit hop value";
+      render();
+      return;
+    }
+    var act = t.dataset.act;
+    if (act === "from-accept") { state.section = "techniques"; seat("t-butterfly", "next-step Curate after Save and Accept"); return; }
+    if (act === "authored") { openAuthor(""); return; }
+    if (act === "save-author") { saveAuthor(); return; }
+    if (act === "reset") {
+      state.rows = clone(DATA.rows); state.namedMoves = clone(DATA.namedMoves);
+      state.systems = clone(DATA.systems); state.positions = clone(DATA.positions);
+      state.types = clone(DATA.types); state.submissions = clone(DATA.submissions);
+      state.curated = clone(DATA.curated); state.stack = []; state.force = null; state.authored = false;
+      state.authoredId = ""; state.authoredList = [];
+      state.hops = emptyHops(); state.keyword = ""; state.sentence = ""; state.sentenceParsed = null;
+      state.kind = "both"; state.volume = ""; state.unreviewedOnly = false; state.hopQuery = ""; state.hopDrawer = false;
+      state.phase = "queue"; state.section = "techniques"; state.selectedId = ""; state.draft = emptyDraft();
+      state.flash = ""; clearBanner(); state.lastChanged = "reset"; render(); return;
+    }
+    if (act === "clear-hops") { state.hops = emptyHops(); state.lastChanged = "clear hops"; render(); return; }
+    if (act === "status-all") { state.unreviewedOnly = false; state.lastChanged = "status all"; render(); return; }
+    if (act === "status-unreviewed") { state.unreviewedOnly = true; state.lastChanged = "unreviewed only"; render(); return; }
+    if (act === "back-queue") {
+      state.phase = "queue"; state.authored = false; state.flash = ""; state.lastChanged = "back to queue"; render(); return;
+    }
+    if (act === "find") { applyFind(); return; }
+    if (act === "drawer") {
+      state.hopDrawer = !state.hopDrawer; state.lastChanged = "hop drawer " + state.hopDrawer; render(); return;
+    }
+    if (act === "save-accept") {
+      writeAccept(selected(), false); state.lastChanged = "Save hops; still unreviewed"; render(); return;
+    }
+    if (act === "accept") {
+      var row = selected();
+      writeAccept(row, true);
+      afterAccept(row);
+      return;
+    }
+    if (act === "curate") {
+      var r = selected();
+      if (!r || r.status !== "reviewed") {
+        state.flash = "Accept this row before Curate.";
+        state.flashTone = "warn";
+        state.lastChanged = state.flash;
+        render();
+        revealFlash();
+        return;
+      }
+      curateRow(r);
+      var copies = copiesOf(r.unique_identifier).length;
+      var msg = "Curated " + (r.title || "this row") + ". " + placementLine() +
+        (copies > 1 ? " This is curated technique " + copies + " for this row." : "");
+      returnToQueue(msg);
+      return;
+    }
+    if (act === "clear-nm") {
+      state.draft.namedMoveId = "";
+      state.flash = "Named move cleared. Curate saves this.";
+      state.flashTone = "ok";
+      state.lastChanged = state.flash;
+      render();
+      return;
+    }
+    if (act === "detour-sys") {
+      pushReturn("pick-system");
+      state.section = "systems";
+      state.sysEditId = "";
+      state.sysName = "";
+      state.sysMembers = state.draft.namedMoveId ? [state.draft.namedMoveId] : [];
+      state.lastChanged = "detour new system";
+      render();
+      return;
+    }
+    if (act === "cancel-return") { popReturn(); state.lastChanged = "cancel detour"; render(); return; }
+    if (act === "new-sys") {
+      state.sysEditId = ""; state.sysName = ""; state.sysMembers = []; state.force = null;
+      state.lastChanged = "new system"; render(); return;
+    }
+    if (act === "save-sys") {
+      if (state.sysMembers.length < 2 || !String(state.sysName || "").trim()) {
+        state.lastChanged = "system needs a name and two named moves";
+        render();
+        return;
+      }
+      if (state.sysEditId) {
+        var s = sysById(state.sysEditId);
+        s.name = state.sysName; s.members = state.sysMembers.slice();
+      } else {
+        var rec = { id: "sys-" + state.sysName.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name: state.sysName, members: state.sysMembers.slice() };
+        state.systems.push(rec);
+        state.sysEditId = rec.id;
+        if (state.stack.length && state.stack[state.stack.length - 1].purpose === "pick-system") {
+          var ret = popReturn();
+          if (state.draft.systemIds.indexOf(rec.id) < 0) state.draft.systemIds.push(rec.id);
+          state.lastChanged = "saved system and returned to sitting";
+          render();
+          return;
+        }
+      }
+      state.lastChanged = "saved system";
+      render();
+      return;
+    }
+    if (act === "delete-sys") {
+      var did = state.sysEditId;
+      state.systems = state.systems.filter(function (x) { return x.id !== did; });
+      state.sysEditId = ""; state.sysName = ""; state.sysMembers = [];
+      state.lastChanged = "deleted system"; render(); return;
+    }
+    if (act === "save-nm") {
+      if (!state.walk.occ || !state.walk.start || !state.walk.type || !state.walk.endId || !state.walk.name.trim()) {
+        state.lastChanged = "named move needs occupancy, start, type, end, name";
+        render();
+        return;
+      }
+      var nm = {
+        id: "nm-" + state.walk.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        name: state.walk.name.trim(),
+        start_occupancy: state.walk.occ, start_position: state.walk.start,
+        type_of_move: state.walk.type, end_occupancy: "top", end_position: state.walk.endId,
+        end_kind: "position", ruleset: "both"
+      };
+      state.namedMoves.push(nm);
+      state.draft.namedMoveId = nm.id;
+      state.lastChanged = "added named move to hop catalog";
+      render();
+      return;
+    }
+    if (act === "add-pos") {
+      pushReturn("add-seed");
+      state.section = "catalog";
+      state.catalogKind = "position";
+      state.catalogEditId = "";
+      state.lastChanged = "add position to hop catalog";
+      render();
+      return;
+    }
+    if (act === "rename-cat") {
+      renameCatalog(state.catalogEditId, state.catalogNewName);
+      if (state.stack.length && state.stack[state.stack.length - 1].purpose === "add-seed") {
+        var top = popReturn();
+        var field = top.field;
+        var created = byId(catalogList(), state.catalogEditId);
+        if (field && created) {
+          if (field === "acc-named") state.draft.accNamedMove = created.name;
+          if (field === "acc-type") state.draft.accMoveType = created.id;
+          if (field === "acc-start-pos") state.draft.accStartPos = created.id;
+          if (field === "acc-end-pos") state.draft.accEndPos = created.id;
+        }
+        state.lastChanged = "added hop value and returned to Accept";
+      }
+      render();
+      return;
+    }
+    if (act === "add-cat") {
+      var created = addCatalogValue(state.catalogNewName || "New value");
+      if (state.stack.length && state.stack[state.stack.length - 1].purpose === "add-seed" && created) {
+        var top2 = popReturn();
+        var f = top2.field;
+        if (f === "acc-named") state.draft.accNamedMove = created.name;
+        if (f === "acc-type") state.draft.accMoveType = created.id;
+        if (f === "acc-start-pos") state.draft.accStartPos = created.id;
+        if (f === "acc-end-pos") state.draft.accEndPos = created.id;
+        state.lastChanged = "added hop value and returned to Accept";
+      } else state.lastChanged = "added hop catalog value";
+      render();
+    }
+  }
+  function renderKeepFocus(id, pos) {
+    render();
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.focus();
+    if (typeof pos === "number") {
+      try { el.setSelectionRange(pos, pos); } catch (err) { /* search inputs */ }
+    }
+  }
+  function onChange(e) {
+    var t = e.target;
+    if (t.id === "volume") { state.volume = t.value; state.lastChanged = "volume"; render(); return; }
+    if (t.id === "unrev") { state.unreviewedOnly = !!t.checked; state.lastChanged = "unreviewed only"; render(); return; }
+    if (t.id && t.id.indexOf("acc-") === 0 && t.tagName === "SELECT") {
+      if (t.value === "__add__") { startAddSeed(t.id); return; }
+      readForm();
+      if (t.id === "acc-start-occ") {
+        var still = typeItems(state.draft.accStartOcc).some(function (it) { return it.id === state.draft.accMoveType; });
+        if (!still) state.draft.accMoveType = "";
+      }
+      state.lastChanged = "accept hop"; render();
+      var again = document.getElementById(t.id);
+      if (again) again.focus();
+      return;
+    }
+    if (t.id === "nm-query" || t.id === "sys-query" || t.id === "tech-member-query") {
+      readForm(); state.lastChanged = t.id; render();
+      var keep = document.getElementById(t.id);
+      if (keep) { keep.focus(); keep.setSelectionRange(keep.value.length, keep.value.length); }
+    }
+  }
+  function render() {
+    var root = document.getElementById("app");
+    root.innerHTML = pageHtml();
+    document.getElementById("state-panel").innerHTML = stateHtml();
+    root.onclick = onClick;
+    root.onchange = onChange;
+    root.onkeydown = function (e) {
+      if (e.target && e.target.id === "findq" && e.key === "Enter") {
+        e.preventDefault();
+        applyFind();
+      }
+    };
+    root.oninput = function (e) {
+      var id = e.target && e.target.id;
+      if (!id) return;
+      if (id === "findq") {
+        if (state.findMode === "sentence") state.sentence = e.target.value;
+        else state.keyword = e.target.value;
+        return;
+      }
+      if (id === "hopq") {
+        state.hopQuery = e.target.value;
+        renderKeepFocus("hopq", e.target.selectionStart);
+        return;
+      }
+      if (id === "acc-named" && state.flashTone === "warn" && String(e.target.value || "").trim()) {
+        state.draft.accNamedMove = e.target.value;
+        state.flash = "";
+        state.flashTone = "ok";
+        var stale = document.querySelector(".field-error");
+        if (stale) stale.remove();
+        var oldFlash = document.getElementById("curate-flash");
+        if (oldFlash && oldFlash.classList.contains("flash-warn")) oldFlash.remove();
+        return;
+      }
+      if (id === "nm-query" || id === "sys-query" || id === "tech-member-query") onChange(e);
+    };
+  }
+
+  var url = new URL(window.location.href);
+  var qs = url.searchParams.get("section");
+  if (qs === "systems" || qs === "catalog" || qs === "techniques") state.section = qs;
+  var seatQ = url.searchParams.get("seat");
+  if (seatQ && rowById(seatQ)) {
+    state.selectedId = seatQ;
+    state.phase = "sitting";
+    state.section = "techniques";
+  }
+  if (state.section === "systems" && !state.sysEditId && state.systems[0]) loadSys(state.systems[0].id);
+  if (state.section === "catalog" && !state.catalogEditId) pickFirstCatalog();
+  setDraftFromRow(rowById(state.selectedId));
+  if (url.searchParams.get("new") === "technique") {
+    state.authored = true;
+    state.authoredId = "";
+    state.phase = "sitting";
+    state.section = "techniques";
+    state.selectedId = "";
+    state.draft = emptyDraft();
+  }
+  render();
+})();
+  </script>
+</body>
+</html>
