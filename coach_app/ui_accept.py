@@ -9,15 +9,18 @@ from coach_app.extracted_index import ExtractedIndex
 from coach_app.settings import extracted_index_path
 
 
-def accept_body(fields: dict[str, list[str]], *, embedder=None) -> str:
+def accept_body(fields: dict[str, list[str]], *, embedder=None, chat=None) -> str:
     words = _text(fields, "words")
+    find = _text(fields, "find")
+    hops = _hop_filters(fields)
     rows = ()
+    chips = ()
     sitting = None
-    index = _open_index(embedder)
+    index = _open_index(embedder, chat)
     try:
-        if index is not None and words:
-            rows = index.keyword_search(words, kind="techniques")
         if index is not None:
+            chips = _hop_chips(index)
+            rows = _matching_rows(index, words, find, hops)
             sitting = _find_technique(index, fields)
     finally:
         if index is not None:
@@ -25,45 +28,92 @@ def accept_body(fields: dict[str, list[str]], *, embedder=None) -> str:
     hint = _text(fields, "hint") == "1"
     return (
         '<div class="accept-frame">\n'
-        + _queue_section(words, rows, dimmed=sitting is not None, hint=hint)
-        + _window(words, sitting)
+        + _queue_section(
+            words,
+            rows,
+            chips=chips,
+            dimmed=sitting is not None,
+            hint=hint,
+            searching=_searching(words, find, hops),
+            find=find,
+            hops=hops,
+        )
+        + _window(words, sitting, find=find, hops=hops)
         + f"<script>{_SITTING_SCRIPT}</script>\n"
         + "</div>\n"
     )
 
 
-def post_accept(fields: dict[str, list[str]], *, embedder=None) -> str:
+def post_accept(fields: dict[str, list[str]], *, embedder=None, chat=None) -> str:
     words = _text(fields, "words")
+    find = _text(fields, "find")
+    hops = _hop_filters(fields)
     action = _text(fields, "action")
-    index = _open_index(embedder)
+    index = _open_index(embedder, chat)
     try:
         row = _find_technique(index, fields) if index is not None else None
         if index is None or row is None or action == "back":
-            return _list_path(words, row)
+            return _list_path(words, row, find=find, hops=hops)
         edits = {"technique_steps": _raw(fields, "technique_steps")}
         if action == "save":
             index.save(row, edits)
-            return _sitting_path(words, row)
+            return _sitting_path(words, row, find=find, hops=hops)
         if action == "save_and_accept":
             index.save_and_accept(row, edits)
-            return _list_path(words, row, hint=True)
-        return _list_path(words, row)
+            return _list_path(words, row, hint=True, find=find, hops=hops)
+        return _list_path(words, row, find=find, hops=hops)
     finally:
         if index is not None:
             index.close()
 
 
-def _look_for(words: str) -> str:
+def _matching_rows(index, words: str, find: str, hops: dict[str, str]):
+    if find == "sentence" and words:
+        return tuple(
+            row
+            for row in index.sentence_find(words, kind="techniques")
+            if row.kind == "technique"
+        )
+    if hops and find != "words":
+        return index.hop_walk(**hops)
+    if words:
+        return index.keyword_search(words, kind="techniques")
+    return ()
+
+
+def _searching(words: str, find: str, hops: dict[str, str]) -> bool:
+    if find == "sentence":
+        return bool(words)
+    return bool(words) or bool(hops)
+
+
+def _look_for(words: str, chips) -> str:
+    chip_html = "\n".join(
+        f'<a href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
+        for href, label in chips
+    )
     return (
         '<form method="get" action="/accept">\n'
         '<label for="words">Look for</label>\n'
         f'<input id="words" name="words" type="text" value="{html.escape(words, quote=True)}">\n'
-        '<button type="submit">Words</button>\n'
+        '<button type="submit" name="find" value="words">Words</button>\n'
+        '<button type="submit" name="find" value="sentence">Sentence</button>\n'
         "</form>\n"
+        f'<div class="hop-chips">\n{chip_html}\n</div>\n'
     )
 
 
-def _queue_section(words: str, rows, *, dimmed: bool, hint: bool) -> str:
+def _queue_section(
+    words: str,
+    rows,
+    *,
+    chips,
+    dimmed: bool,
+    hint: bool,
+    searching: bool,
+    find: str = "",
+    hops: dict[str, str] | None = None,
+) -> str:
     classes = "panel sheet-behind" if dimmed else "panel"
     inert = " inert" if dimmed else ""
     hint_line = _next_step() if hint else ""
@@ -71,18 +121,18 @@ def _queue_section(words: str, rows, *, dimmed: bool, hint: bool) -> str:
         f'<section class="{classes}" id="accept-queue"{inert}>\n'
         "<h2>Accept</h2>\n"
         f"{hint_line}"
-        f"{_look_for(words)}\n"
-        f"{_queue(words, rows)}\n"
+        f"{_look_for(words, chips)}\n"
+        f"{_queue(words, rows, searching=searching, find=find, hops=hops)}\n"
         "</section>\n"
     )
 
 
-def _window(words: str, row) -> str:
+def _window(words: str, row, *, find: str = "", hops: dict[str, str] | None = None) -> str:
     if row is None:
         return ""
-    back = html.escape(_list_path(words, row), quote=True)
+    back = html.escape(_list_path(words, row, find=find, hops=hops), quote=True)
     steps = html.escape(row.technique_steps)
-    hidden = _hidden(_identity_query(words, row))
+    hidden = _hidden(_identity_query(words, row, find=find, hops=hops))
     return (
         '<aside class="detail-window is-open" role="dialog" aria-labelledby="sitting-title">\n'
         f'<form class="sitting" method="post" action="/accept" data-return="{back}">\n'
@@ -114,10 +164,21 @@ def _hidden(fields: dict[str, str]) -> str:
     return "\n".join(parts) + "\n"
 
 
-def _list_path(words: str, row=None, *, hint: bool = False) -> str:
+def _list_path(
+    words: str,
+    row=None,
+    *,
+    hint: bool = False,
+    find: str = "",
+    hops: dict[str, str] | None = None,
+) -> str:
     params: dict[str, str] = {}
     if words:
         params["words"] = words
+    if find:
+        params["find"] = find
+    if hops:
+        params.update(hops)
     if hint:
         params["hint"] = "1"
     location = "/accept"
@@ -128,8 +189,14 @@ def _list_path(words: str, row=None, *, hint: bool = False) -> str:
     return location
 
 
-def _sitting_path(words: str, row) -> str:
-    return "/accept?" + urlencode(_identity_query(words, row))
+def _sitting_path(
+    words: str,
+    row,
+    *,
+    find: str = "",
+    hops: dict[str, str] | None = None,
+) -> str:
+    return "/accept?" + urlencode(_identity_query(words, row, find=find, hops=hops))
 
 
 _SITTING_SCRIPT = """
@@ -196,14 +263,23 @@ def _find_technique(index, fields: dict[str, list[str]]):
     return None
 
 
-def _queue(words: str, rows) -> str:
-    if not words:
+def _queue(
+    words: str,
+    rows,
+    *,
+    searching: bool,
+    find: str = "",
+    hops: dict[str, str] | None = None,
+) -> str:
+    if not searching:
         return '<p class="empty">Look for words to see matching techniques.</p>'
     if not rows:
         return '<p class="empty">No matching techniques.</p>'
     items = []
     for row in rows:
-        href = "/accept?" + urlencode(_identity_query(words, row))
+        href = "/accept?" + urlencode(
+            _identity_query(words, row, find=find, hops=hops)
+        )
         label = row.named_move or row.chapter_title or "Technique"
         opener = _opener_id(row)
         items.append(
@@ -215,14 +291,60 @@ def _queue(words: str, rows) -> str:
     return '<ul class="queue">\n' + "\n".join(items) + "\n</ul>"
 
 
-def _identity_query(words: str, row) -> dict[str, str]:
-    return {
-        "words": words,
+def _identity_query(
+    words: str,
+    row,
+    *,
+    find: str = "",
+    hops: dict[str, str] | None = None,
+) -> dict[str, str]:
+    query = {
         "video_file": row.video_file,
         "chapter_title": row.chapter_title,
         "chapter_start": _start_text(row.chapter_start),
         "array_index": str(row.array_index),
     }
+    if words:
+        query["words"] = words
+    if find:
+        query["find"] = find
+    if hops:
+        query.update(hops)
+    return query
+
+
+def _hop_filters(fields: dict[str, list[str]]) -> dict[str, str]:
+    filters = {}
+    for name in (
+        "start_occupancy",
+        "start_position",
+        "move_type",
+        "end_occupancy",
+        "end_position",
+        "named_move",
+        "instructor",
+    ):
+        value = _text(fields, name)
+        if value:
+            filters[name] = value
+    return filters
+
+
+def _hop_chips(index) -> tuple[tuple[str, str], ...]:
+    rows = index.hop_walk()
+    chips = []
+    for field in ("start_occupancy", "move_type"):
+        seen: list[str] = []
+        for row in rows:
+            value = getattr(row, field)
+            if not isinstance(value, str):
+                continue
+            chip = value.rstrip("*")
+            if chip and chip not in seen:
+                seen.append(chip)
+        for chip in seen:
+            chips.append(("/accept?" + urlencode({field: chip}), chip))
+    return tuple(chips)
 
 
 def _opener_id(row) -> str:
@@ -234,11 +356,11 @@ def _start_text(start: float) -> str:
     return format(float(start), ".10g")
 
 
-def _open_index(embedder=None):
+def _open_index(embedder=None, chat=None):
     path = extracted_index_path()
     if path is None or not path.is_file():
         return None
-    return ExtractedIndex.open(path, embedder=embedder)
+    return ExtractedIndex.open(path, embedder=embedder, chat=chat)
 
 
 def _text(fields: dict[str, list[str]], name: str) -> str:

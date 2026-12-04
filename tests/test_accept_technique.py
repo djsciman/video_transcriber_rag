@@ -40,6 +40,101 @@ def _seed_index(tmp_path):
     return location
 
 
+def test_look_for_words_hop_chip_and_sentence_call_the_budgeted_finds(tmp_path):
+    from tests.test_extracted_index_sentence_find import (
+        TYPED_SENTENCE,
+        _chat_bottom_butterfly_sweep_reshoot,
+    )
+
+    location = tmp_path / "extracted.sqlite"
+    index = ExtractedIndex.open(location, embedder=_stub_embedder)
+    index.ingest_chapter(_volume(), _reshoot_chapter())
+    index.ingest_chapter(
+        _volume(),
+        {
+            "title": "HIP BUMP",
+            "start": 20.0,
+            "techniques": [
+                {
+                    **PROCESS_TECHNIQUE,
+                    "named_move": "Hip bump",
+                    "start_position": "closed-guard",
+                    "technique_steps": "Sit up and bump.",
+                    "main_ideas": "Come up to the hip.",
+                    "suggested_tags": [],
+                }
+            ],
+        },
+    )
+    index.ingest_chapter(
+        _volume(),
+        {
+            "title": "KNEE SLICE",
+            "start": 30.0,
+            "techniques": [
+                {
+                    **PROCESS_TECHNIQUE,
+                    "named_move": "Knee slice",
+                    "start_occupancy": "top",
+                    "start_position": "half-guard",
+                    "move_type": "pass",
+                    "technique_steps": "Slice the knee.",
+                    "main_ideas": "Reshoot is a different movement.",
+                    "suggested_tags": ["reshoot"],
+                }
+            ],
+        },
+    )
+    index.close()
+    set_extracted_index_path(location)
+
+    def names_for(rows):
+        return [row.named_move for row in rows if row.kind == "technique"]
+
+    with CoachApp(
+        tmp_path,
+        embedder=_stub_embedder,
+        chat=_chat_bottom_butterfly_sweep_reshoot,
+    ) as app:
+        base = app.url.rstrip("/")
+        home = _Page(_get(base + "/accept"))
+        assert any(label == "Sentence" for _href, label in home.links) or "Sentence" in home.text
+        assert any("start_occupancy=bottom" in href for href, _label in home.links)
+        words = _queue_labels(
+            _get(base + "/accept?" + urlencode({"words": "reshoot"}))
+        )
+        chip = _queue_labels(
+            _get(base + "/accept?" + urlencode({"start_occupancy": "bottom"}))
+        )
+        sentence = _queue_labels(
+            _get(
+                base
+                + "/accept?"
+                + urlencode({"find": "sentence", "words": TYPED_SENTENCE})
+            )
+        )
+    opened = ExtractedIndex.open(location, embedder=_stub_embedder, chat=_chat_bottom_butterfly_sweep_reshoot)
+    try:
+        assert words == names_for(opened.keyword_search("reshoot", kind="techniques"))
+        assert chip == names_for(opened.hop_walk(start_occupancy="bottom"))
+        assert sentence == names_for(opened.sentence_find(TYPED_SENTENCE, kind="techniques"))
+    finally:
+        opened.close()
+    assert words == ["Knee slice", "Butterfly sweep"]
+    assert chip == ["Hip bump", "Butterfly sweep"]
+    assert sentence == ["Butterfly sweep", "Knee slice", "Hip bump"]
+    assert words != chip
+
+
+def _queue_labels(markup: str) -> list[str]:
+    page = _Page(markup)
+    return [
+        label
+        for href, label in page.links
+        if href.startswith("/accept?") and "video_file=" in href
+    ]
+
+
 def test_look_for_words_shows_matching_techniques_only(tmp_path):
     _seed_index(tmp_path)
     with CoachApp(tmp_path) as app:

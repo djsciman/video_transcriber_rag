@@ -140,14 +140,14 @@ def render_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
     return render_shell(
         title="Accept",
         current="accept",
-        body=accept_body(fields, embedder=app.embedder),
+        body=accept_body(fields, embedder=app.embedder, chat=app.chat),
     )
 
 
 def post_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
     from coach_app.ui_accept import post_accept as write_accept
 
-    return write_accept(fields, embedder=app.embedder)
+    return write_accept(fields, embedder=app.embedder, chat=app.chat)
 
 
 def _settings_panel() -> str:
@@ -244,9 +244,11 @@ class CoachApp:
         port: int = 0,
         *,
         embedder=None,
+        chat=None,
     ) -> None:
         self.location = Path(location)
         self.store = CuratedStore.open(self.location)
+        self.chat = chat
         self.finder_walk = {
             "start": "",
             "type_of_move": "",
