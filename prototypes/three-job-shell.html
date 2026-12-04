@@ -120,15 +120,41 @@
     .bar-shell { display: flex; flex-direction: column; min-height: 640px; }
     .bar {
       display: flex;
-      gap: 0.4rem;
-      align-items: center;
-      padding: var(--space);
+      gap: 0.75rem;
+      align-items: stretch;
+      padding: 0 0.65rem;
       background: #12141a;
       border-bottom: 1px solid var(--line);
     }
-    .bar .jobs { display: flex; gap: 0.4rem; }
-    .bar .jobs button { width: auto; }
     .bar .spacer { flex: 1; }
+    .bar > button { align-self: center; }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      gap: 0;
+      border-bottom: 1px solid var(--line);
+      margin: 0 0 0.65rem;
+    }
+    .tabs button {
+      width: auto;
+      background: transparent;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      color: var(--ink-2);
+      padding: 0 0.75rem;
+      margin-bottom: -1px;
+    }
+    .tabs button:hover { background: transparent; color: var(--ink); }
+    .tabs button[aria-current="true"] {
+      background: transparent;
+      color: var(--ink);
+      border: 0;
+      border-bottom: 2px solid var(--accent);
+    }
+    .bar .tabs { border-bottom: 0; margin: 0; }
+    .bar .tabs button { min-height: 36px; }
     .sheet-wrap { display: grid; grid-template-columns: 280px 1fr; flex: 1; min-height: 0; }
     .sheet-wrap.solo { grid-template-columns: 1fr; }
     .context { border-right: 1px solid var(--line); }
@@ -243,7 +269,7 @@
     <details class="proto" open>
       <summary>Question — how the three-job shell is arranged</summary>
       <p>A Rail and stage: jobs live in a left rail. Settings sits under a rule at the foot of the rail, not as a fourth job. An inner flow replaces the stage. The rail keeps the outer job.</p>
-      <p>B Bar and sheet: jobs live in a top bar. Settings is the far-right control. An inner flow covers the work in a sheet. A left strip keeps the lesson or row you will return to.</p>
+      <p>B Bar and sheet: jobs are underline tabs in a top bar. Settings stays a button at the far right. Sections inside a job are underline tabs too. An inner flow covers the work in a sheet. A left strip keeps the lesson or row you will return to.</p>
       <p>C Return stack: the work is the page. Jobs hide in a Jobs menu, with Settings below a divider in that menu. An inner flow adds a second bar. Guidance sits between the bars.</p>
     </details>
     <div class="proto scenarios" id="scenarios">
@@ -571,10 +597,11 @@
       if (!state.flow || !state.returnSnap) return "";
       return '<p class="helper">Returns to ' + esc(returnText()) + '.</p>';
     }
-    function jobButtons() {
+    function jobButtons(asTabs) {
       function one(id, label) {
         var cur = state.outer === id ? ' aria-current="true"' : '';
-        return '<button type="button" data-act="outer" data-job="' + id + '"' + cur + '>' + label + '</button>';
+        var role = asTabs ? ' role="tab"' : '';
+        return '<button type="button"' + role + ' data-act="outer" data-job="' + id + '"' + cur + '>' + label + '</button>';
       }
       return one("accept", "Accept") + one("curate", "Curate") + one("build", "Build a unit");
     }
@@ -652,9 +679,9 @@
     function curateHome() {
       function tab(id, label) {
         var on = state.curateTab === id ? ' aria-current="true"' : '';
-        return '<button type="button" data-act="tab" data-tab="' + id + '"' + on + '>' + label + '</button>';
+        return '<button type="button" role="tab" data-act="tab" data-tab="' + id + '"' + on + '>' + label + '</button>';
       }
-      var tabs = '<p class="signals">' + tab("queue", "Techniques/Concepts") + tab("systems", "Systems") + tab("catalog", "Hop catalog") + '</p>';
+      var tabs = '<div class="tabs" role="tablist" aria-label="Curate">' + tab("queue", "Techniques/Concepts") + tab("systems", "Systems") + tab("catalog", "Hop catalog") + '</div>';
       var body;
       if (state.curateTab === "systems") body = systemsEditor();
       else if (state.curateTab === "catalog") body = catalogEditor();
@@ -666,14 +693,14 @@
         '<p><button type="button">New coach-authored technique</button></p>' +
         '<p class="helper">A coach-authored technique is created here, not on Accept. It has no unique identifier.</p></section>';
       else body = "";
-      return tabs + body;
+      return tabs + '<p class="helper">' + countLabel() + ' still unreviewed. Build a unit stays available.</p>' + body;
     }
     function buildHome() {
       var phases = ["briefing", "finder", "design", "draft", "print"].map(function (id) {
         var label = { briefing: "Briefing", finder: "Finder", design: "Design", draft: "Draft", print: "Print" }[id];
         var cur = state.phase === id ? ' aria-current="true"' : '';
-        return '<button type="button" data-act="phase" data-phase="' + id + '"' + cur + '>' + label + '</button>';
-      }).join(" ");
+        return '<button type="button" role="tab" data-act="phase" data-phase="' + id + '"' + cur + '>' + label + '</button>';
+      }).join("");
       var lessonBtns = '<p><button type="button" data-act="open-row" data-row="hip">Hip bump sweep · reviewed</button> <button type="button" data-act="open-row" data-row="reshoot">Reshoot the butterfly sweep · unreviewed</button></p>' +
         '<p><button type="button" data-act="flow" data-flow="catalog">Hop catalog</button> <button type="button" data-act="flow" data-flow="systems">Systems</button></p>';
       var body = "";
@@ -695,9 +722,9 @@
           '<p class="helper">Reshoot the butterfly sweep is unreviewed, so it is not on the map yet.</p></section>';
       } else if (state.phase === "draft") {
         var mode = state.draftMode === "edit"
-          ? '<button type="button" data-act="draft" data-mode="read">Read</button> <button type="button" data-act="draft" data-mode="edit" aria-current="true">Edit</button>'
-          : '<button type="button" data-act="draft" data-mode="read" aria-current="true">Read</button> <button type="button" data-act="draft" data-mode="edit">Edit</button>';
-        body = '<section><h2 class="kicker">Draft · ' + esc(state.draftMode) + '</h2><p>' + mode + '</p><div class="draft">' +
+          ? '<button type="button" role="tab" data-act="draft" data-mode="read">Read</button><button type="button" role="tab" data-act="draft" data-mode="edit" aria-current="true">Edit</button>'
+          : '<button type="button" role="tab" data-act="draft" data-mode="read" aria-current="true">Read</button><button type="button" role="tab" data-act="draft" data-mode="edit">Edit</button>';
+        body = '<section><div class="tabs" role="tablist" aria-label="Draft mode">' + mode + '</div><div class="draft">' +
           '<div class="card"><h3 class="kicker">Prompt</h3><p>Tight waist, gi. Home transitions and the tight waist trilemma.</p></div>' +
           '<div class="card"><h3 class="kicker">Canvas</h3><p>Half guard · bottom · sweep · Hip bump sweep</p></div>' +
           '<div class="card"><h3 class="kicker">Draft</h3><article class="class-card"><p>Class 1</p>' +
@@ -708,7 +735,7 @@
         body = '<section class="pages"><div class="sheet-page"><p class="kicker">Landscape</p><p>Canvas. 0.5 in margins.</p></div>' +
           '<div class="sheet-page"><p class="kicker">Portrait</p><p>Class 1 card. Split on Class.</p></div></section>';
       }
-      return '<p class="signals">' + phases + '</p><p class="helper">Tight waist · gi · ' + countLabel() + ' still unreviewed elsewhere. This unit does not wait for them.</p>' + lessonBtns + body;
+      return '<div class="tabs" role="tablist" aria-label="Build a unit">' + phases + '</div><p class="helper">Tight waist · gi · ' + countLabel() + ' still unreviewed elsewhere. This unit does not wait for them.</p>' + lessonBtns + body;
     }
     function stageInner() {
       if (state.flow && state.returnSnap) {
@@ -734,8 +761,8 @@
     function variantB() {
       var split = state.returnSnap ? "sheet-wrap" : "sheet-wrap solo";
       var context = state.returnSnap ? '<aside class="context"><h2 class="kicker">Still here</h2><p>' + esc(returnText()) + '</p>' + returnLine() + '</aside>' : '';
-      var sheet = state.returnSnap ? '<div class="sheet"><div>' + chips() + ' ' + closeBtn() + '</div>' + backlog() + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>' : '<div class="stage">' + chips() + backlog() + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>';
-      return '<div class="proposed bar-shell" data-variant="B"><div class="bar" role="navigation" aria-label="Jobs"><div class="jobs">' + jobButtons() + '</div><div class="spacer"></div>' + settingsBtn() + '</div>' +
+      var sheet = state.returnSnap ? '<div class="sheet"><div>' + chips() + ' ' + closeBtn() + '</div>' + backlog() + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>' : '<div class="stage">' + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>';
+      return '<div class="proposed bar-shell" data-variant="B"><div class="bar"><div class="tabs" role="tablist" aria-label="Jobs">' + jobButtons(true) + '</div><div class="spacer"></div>' + settingsBtn() + '</div>' +
         '<div class="' + split + '">' + context + sheet + '</div></div>';
     }
     function variantC() {
