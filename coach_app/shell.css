@@ -1,96 +1,121 @@
 :root {
-  --bg: #f4f1ea;
-  --paper: #fffcf6;
-  --ink: #1c1917;
-  --muted: #57534e;
-  --line: #d6d3d1;
-  --accent: #9a3412;
-  --shadow: 0 1px 2px rgba(28, 25, 23, 0.06), 0 8px 24px rgba(28, 25, 23, 0.06);
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-  --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --ground: #16181d;
+  --bg: #16181d;
+  --surface: #22252c;
+  --paper: #22252c;
+  --ink: #f4f4f5;
+  --helper: #d4d8e0;
+  --muted: #d4d8e0;
+  --line: #3a3f4b;
+  --accent: #4f46e5;
+  --inner-ink: #e0e7ff;
+  --inner-bg: #312e81;
+  --hover: #2c3038;
+  --radius: 5px;
+  --control: 28px;
+  --sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --serif: "IBM Plex Sans", "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
   font-family: var(--sans);
+  font-size: 14px;
   color: var(--ink);
-  background: var(--bg);
-  line-height: 1.45;
+  background: var(--ground);
+  line-height: 1.4;
+}
+h1, h2, label, .job-tabs a { color: var(--ink); }
+.helper, .meta, .empty { color: var(--helper); }
+.inner-job {
+  color: var(--inner-ink);
+  background: var(--inner-bg);
 }
 .page {
   max-width: 52rem;
-  margin: 1.1rem auto 2rem;
+  margin: 0 auto 2rem;
   padding: 0 1.25rem;
 }
 header h1 {
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-weight: 600;
-  font-size: 1.7rem;
-  margin: 0 0 0.35rem;
-  letter-spacing: -0.02em;
+  font-size: 14px;
+  margin: 0.7rem 0 0.35rem;
 }
-header .meta { color: var(--muted); max-width: 78ch; margin: 0; }
+header .meta { max-width: 78ch; margin: 0; }
+.job-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 0.75rem;
+  margin-top: 0.8rem;
+  background: var(--ground);
+  border-bottom: 1px solid var(--line);
+}
+.job-tabs { display: flex; align-items: stretch; }
+.job-tabs a {
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 0 0.75rem;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+}
+.job-tabs a[aria-current="page"] {
+  border-bottom: 2px solid var(--accent);
+}
+.job-bar .settings-button { margin-left: auto; align-self: center; }
 nav {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 1rem 0;
+  margin: 0.7rem 0;
 }
 nav a {
   color: var(--ink);
   text-decoration: none;
   border: 1px solid var(--line);
-  background: var(--paper);
-  border-radius: 8px;
+  background: var(--surface);
+  border-radius: 5px;
   padding: 0.32rem 0.7rem;
+  min-height: 28px;
 }
-nav a[aria-current="page"] { border-color: var(--ink); }
+nav a[aria-current="page"] { border-color: var(--accent); }
 .panel {
-  background: var(--paper);
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: var(--shadow);
+  border-radius: 5px;
   padding: 0.85rem 1rem 1rem;
   margin: 0 0 0.85rem;
 }
 .panel h2 {
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
+  font-size: 14px;
+  color: var(--ink);
   margin: 0 0 0.6rem;
 }
-.panel .empty { color: var(--muted); margin: 0; }
 .panel ul { margin: 0; padding-left: 1.2rem; }
-form {
-  display: grid;
-  gap: 0.45rem;
-}
-label { font-size: 0.92rem; }
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-.choices label {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-input[type="text"] {
+form { display: grid; gap: 0.45rem; }
+label { font-size: 14px; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.choices label { display: flex; align-items: center; gap: 0.35rem; }
+input[type="text"], button, select {
   font: inherit;
+  color: var(--ink);
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.35rem 0.55rem;
-  background: #fff;
+  border-radius: 5px;
+  min-height: 28px;
+}
+input[type="text"], select {
+  padding: 0 0.55rem;
   width: 100%;
 }
 button {
-  font: inherit;
-  border: 1px solid var(--line);
-  background: #fff;
-  border-radius: 8px;
-  padding: 0.32rem 0.7rem;
+  padding: 0 0.7rem;
   cursor: pointer;
-  justify-self: start;
 }
+form button { justify-self: start; }
+button:hover { background: var(--hover); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

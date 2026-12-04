@@ -1,9 +1,11 @@
 """Coach-facing application shell. Drive HTTP, then assert through the store."""
 
 import inspect
+import os
 import subprocess
 import sys
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -138,6 +140,187 @@ def test_coach_sets_video_root_and_transcript_folder_from_the_form(tmp_path):
     store = CuratedStore.open(tmp_path)
     assert store.video_root() == r"D:\BJJ library"
     assert store.transcript_folder() == "Half Guard Passing and Dynamic Pins"
+
+
+class _Chrome(HTMLParser):
+    """Job bar the coach tabs through: underline tabs, then Settings."""
+
+    def __init__(self, markup: str) -> None:
+        super().__init__()
+        self.markup = markup
+        self.tabs: list[dict[str, str]] = []
+        self.buttons: list[dict[str, str]] = []
+        self._tablist_depth = 0
+        self._tab: dict[str, str] | None = None
+        self._button: dict[str, str] | None = None
+        self.feed(markup)
+
+    def handle_starttag(self, tag, attrs) -> None:
+        attrs = dict(attrs)
+        if self._tablist_depth == 0 and attrs.get("role") == "tablist":
+            self._tablist_depth = 1
+        elif self._tablist_depth:
+            self._tablist_depth += 1
+        if self._tablist_depth and attrs.get("role") == "tab":
+            self._tab = {
+                "tag": tag,
+                "href": attrs.get("href", ""),
+                "current": attrs.get("aria-current", ""),
+                "tabindex": attrs.get("tabindex", ""),
+                "label": "",
+            }
+        if tag == "button":
+            self._button = {
+                "role": attrs.get("role", ""),
+                "tabindex": attrs.get("tabindex", ""),
+                "in_tablist": "yes" if self._tablist_depth else "",
+                "label": "",
+            }
+
+    def handle_endtag(self, tag) -> None:
+        if tag == "button" and self._button is not None:
+            self._button["label"] = " ".join(self._button["label"].split())
+            self.buttons.append(self._button)
+            self._button = None
+        if self._tab is not None and tag == self._tab["tag"]:
+            self._tab["label"] = " ".join(self._tab["label"].split())
+            self.tabs.append(self._tab)
+            self._tab = None
+        if self._tablist_depth:
+            self._tablist_depth -= 1
+
+    def handle_data(self, data) -> None:
+        if self._tab is not None:
+            self._tab["label"] += data
+        if self._button is not None:
+            self._button["label"] += data
+
+
+def test_job_bar_has_three_tabs_and_settings_is_not_a_tab(tmp_path):
+    with CoachApp(tmp_path) as app:
+        home = _Chrome(_get(app.url))
+        accept = _Chrome(_get(app.url.rstrip("/") + "/accept"))
+        curate_markup = _get(app.url.rstrip("/") + "/curate")
+        build = _Chrome(_get(app.url.rstrip("/") + "/build"))
+
+    assert [tab["label"] for tab in home.tabs] == ["Accept", "Curate", "Build a unit"]
+    assert [tab["href"] for tab in home.tabs] == ["/accept", "/curate", "/build"]
+    for tab in home.tabs:
+        assert tab["tag"] in {"a", "button"}
+        assert tab["tabindex"] != "-1"
+    settings = [button for button in home.buttons if button["label"] == "Settings"]
+    assert settings
+    assert all(button["in_tablist"] == "" for button in settings)
+    assert all(button["role"] != "tab" for button in settings)
+    assert all(button["tabindex"] != "-1" for button in settings)
+    assert "Settings" not in [tab["label"] for tab in home.tabs]
+    assert accept.tabs[0]["current"] == "page"
+    assert build.tabs[2]["current"] == "page"
+    assert "<h2>Accept</h2>" in accept.markup
+    assert "<h2>Build a unit</h2>" in build.markup
+    assert "[aria-current=\"page\"]" in home.markup
+    assert "border-bottom" in home.markup
+    for markup in (accept.markup, curate_markup, build.markup):
+        page = _Page(markup)
+        form = next(item for item in page.forms if "video_root" in item["inputs"])
+        assert "extracted_index" in form["inputs"]
+
+
+def test_shell_binds_this_machine_and_spec70_screens_still_open(tmp_path):
+    routes = (
+        "/",
+        "/topics",
+        "/briefing",
+        "/finder",
+        "/design",
+        "/sheet",
+        "/place",
+        "/print",
+        "/custom",
+        "/history",
+    )
+    with CoachApp(tmp_path) as app:
+        host, _port = app.httpd.server_address
+        assert host == "127.0.0.1"
+        assert app.url.startswith("http://127.0.0.1:")
+        for path in routes:
+            markup = _get(app.url.rstrip("/") + path)
+            page = _Page(markup)
+            assert page.title
+            assert [tab["label"] for tab in _Chrome(markup).tabs] == [
+                "Accept",
+                "Curate",
+                "Build a unit",
+            ]
+        _post(
+            app.url.rstrip("/") + "/settings",
+            {
+                "video_root": r"D:\videos",
+                "transcript_folder": "The Handle",
+                "extracted_index": str(tmp_path / "index.sqlite"),
+            },
+        )
+    assert os.environ.get("FLASK_DEBUG") in {None, "", "0"}
+    assert os.environ.get("WERKZEUG_RUN_MAIN") is None
+
+
+def test_shell_chrome_uses_night_shift_pairs(tmp_path):
+    with CoachApp(tmp_path) as app:
+        markup = _get(app.url)
+    for token in (
+        "IBM Plex Sans",
+        "Segoe UI",
+        "14px",
+        "#f4f4f5",
+        "#16181d",
+        "#22252c",
+        "#4f46e5",
+        "5px",
+        "28px",
+        "#d4d8e0",
+        "#e0e7ff",
+        "#312e81",
+    ):
+        assert token in markup
+    style = markup.split("</style>", 1)[0]
+    assert "var(--ink)" in style
+    assert ".job-tabs a" in style
+    assert "h1, h2, label" in style
+
+
+def test_settings_form_keeps_paths_in_the_settings_store(tmp_path):
+    """The coach posts Settings, then a new runtime still has the three paths."""
+    from coach_app.settings import extracted_index_path, transcript_folder, video_root
+
+    index = Path(r"D:\BJJ library") / "extracted.sqlite"
+    with CoachApp(tmp_path) as app:
+        home = _Page(_get(app.url))
+        form = next(item for item in home.forms if "video_root" in item["inputs"])
+        assert form["method"] == "post"
+        assert "transcript_folder" in form["inputs"]
+        assert "extracted_index" in form["inputs"]
+        _post(
+            app.url.rstrip("/") + form["action"],
+            {
+                "video_root": r"D:\BJJ library",
+                "transcript_folder": "Half Guard Passing and Dynamic Pins",
+                "extracted_index": str(index),
+            },
+        )
+
+    assert video_root() == r"D:\BJJ library"
+    assert transcript_folder() == "Half Guard Passing and Dynamic Pins"
+    assert extracted_index_path() == index
+
+    with CoachApp(tmp_path) as later:
+        page = _Page(_get(later.url))
+
+    assert page.inputs["video_root"] == r"D:\BJJ library"
+    assert page.inputs["transcript_folder"] == "Half Guard Passing and Dynamic Pins"
+    assert page.inputs["extracted_index"] == str(index)
+    assert video_root() == r"D:\BJJ library"
+    assert transcript_folder() == "Half Guard Passing and Dynamic Pins"
+    assert extracted_index_path() == index
 
 
 def test_closing_and_opening_again_keeps_settings(tmp_path):

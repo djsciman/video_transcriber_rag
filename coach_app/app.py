@@ -12,6 +12,12 @@ from pathlib import Path
 from threading import Thread
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from coach_app.settings import (
+    extracted_index_path,
+    set_extracted_index_path,
+    transcript_folder as saved_transcript_folder,
+    video_root as saved_video_root,
+)
 from coach_app.store import CuratedStore
 
 DEFAULT_LOCATION = Path.cwd() / "curated-store"
@@ -46,7 +52,21 @@ def screen_for(path: str) -> Screen | None:
     return None
 
 
+_JOBS = (
+    ("accept", "/accept", "Accept"),
+    ("curate", "/curate", "Curate"),
+    ("build", "/build", "Build a unit"),
+)
+
+
 def render_shell(*, title: str, current: str, body: str) -> str:
+    tabs = []
+    for name, path, label in _JOBS:
+        current_attr = ' aria-current="page"' if name == current else ""
+        tabs.append(
+            f'<a role="tab" href="{html.escape(path, quote=True)}"{current_attr}>'
+            f"{html.escape(label)}</a>"
+        )
     links = []
     for screen in nav_items():
         current_attr = ' aria-current="page"' if screen.name == current else ""
@@ -68,9 +88,16 @@ def render_shell(*, title: str, current: str, body: str) -> str:
         "<header>\n"
         "<h1>Advising</h1>\n"
         '<p class="meta">Coach-only. Students never use this application.</p>\n'
+        '<div class="job-bar">\n'
+        '<div class="job-tabs" role="tablist" aria-label="Jobs">\n'
+        + "\n".join(tabs)
+        + "\n</div>\n"
+        '<button type="button" class="settings-button" popovertarget="settings-panel">Settings</button>\n'
+        "</div>\n"
         "</header>\n"
-        f"<nav>{nav}</nav>\n"
+        f'<nav aria-label="Screens">{nav}</nav>\n'
         f"<main>{body}</main>\n"
+        f"{_settings_panel()}\n"
         "</div>\n"
         "</body>\n"
         "</html>\n"
@@ -86,8 +113,6 @@ def render_home(store: CuratedStore) -> str:
         topics_body = f"<ul>{items}</ul>"
     else:
         topics_body = '<p class="empty">No topics yet.</p>'
-    video_root = store.video_root() or ""
-    transcript_folder = store.transcript_folder() or ""
     body = (
         '<section class="panel" id="topics">\n'
         "<h2>Topics</h2>\n"
@@ -102,24 +127,59 @@ def render_home(store: CuratedStore) -> str:
         '<button type="submit">Open</button>\n'
         "</form>\n"
         "</section>\n"
-        '<section class="panel" id="settings">\n'
-        "<h2>Playback folders</h2>\n"
-        '<form method="post" action="/settings">\n'
-        '<label for="video_root">Video root</label>\n'
-        f'<input id="video_root" name="video_root" type="text" value="{html.escape(video_root, quote=True)}">\n'
-        '<label for="transcript_folder">Transcript folder</label>\n'
-        f'<input id="transcript_folder" name="transcript_folder" type="text" value="{html.escape(transcript_folder, quote=True)}">\n'
-        '<button type="submit">Save</button>\n'
-        "</form>\n"
-        "</section>\n"
     )
     return render_shell(title="Coach advising", current="home", body=body)
+
+
+def render_accept(store: CuratedStore) -> str:
+    return render_shell(
+        title="Accept",
+        current="accept",
+        body='<section class="panel"><h2>Accept</h2></section>',
+    )
+
+
+def render_build(store: CuratedStore) -> str:
+    return render_shell(
+        title="Build a unit",
+        current="build",
+        body='<section class="panel"><h2>Build a unit</h2></section>',
+    )
+
+
+def _settings_panel() -> str:
+    root = saved_video_root() or ""
+    folder = saved_transcript_folder() or ""
+    return (
+        '<div id="settings-panel" popover>\n'
+        "<h2>Settings</h2>\n"
+        '<p class="helper">Video root, transcript folder, and extracted-index path.</p>\n'
+        '<form method="post" action="/settings">\n'
+        '<label for="video_root">Video root</label>\n'
+        f'<input id="video_root" name="video_root" type="text" value="{html.escape(root, quote=True)}">\n'
+        '<label for="transcript_folder">Transcript folder</label>\n'
+        f'<input id="transcript_folder" name="transcript_folder" type="text" value="{html.escape(folder, quote=True)}">\n'
+        '<label for="extracted_index">Extracted-index path</label>\n'
+        f'<input id="extracted_index" name="extracted_index" type="text" value="{html.escape(_extracted_index_value(), quote=True)}">\n'
+        '<button type="submit">Save</button>\n'
+        "</form>\n"
+        "</div>\n"
+    )
 
 
 def save_settings(store: CuratedStore, fields: dict[str, list[str]]) -> str:
     store.set_video_root(_optional(fields.get("video_root", [""])[0]))
     store.set_transcript_folder(_optional(fields.get("transcript_folder", [""])[0]))
+    if "extracted_index" in fields:
+        set_extracted_index_path(_optional(fields.get("extracted_index", [""])[0]))
     return "/"
+
+
+def _extracted_index_value() -> str:
+    location = extracted_index_path()
+    if location is None:
+        return ""
+    return str(location)
 
 
 def _optional(value: str) -> str | None:
@@ -157,6 +217,8 @@ def _call_get(screen: Screen, app: "CoachApp", fields: dict[str, list[str]]) -> 
 
 
 add_screen(Screen("home", "/", "Home", get=render_home))
+add_screen(Screen("accept", "/accept", "", get=render_accept))
+add_screen(Screen("build", "/build", "", get=render_build))
 add_screen(Screen("settings", "/settings", "", post=save_settings))
 import coach_app.ui_topics
 import coach_app.ui_curate  # noqa: E402

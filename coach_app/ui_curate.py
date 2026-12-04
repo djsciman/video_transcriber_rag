@@ -501,5 +501,5 @@ def _fmt_raw(seconds: float) -> str:
 
 
 add_screen(
-    Screen("curate", "/curate", "Curate", get=render_curate, post=post_curate)
+    Screen("curate", "/curate", "", get=render_curate, post=post_curate)
 )

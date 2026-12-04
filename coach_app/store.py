@@ -197,8 +197,6 @@ class CuratedStore:
         self._seed_imported = False
         self._location = None
         self._hold_persist = False
-        self._video_root = None
-        self._transcript_folder = None
         self._design_sessions = {}
         self._sheets = {}
         self._current_topic = None
@@ -351,18 +349,24 @@ class CuratedStore:
         self._persist()
 
     def set_video_root(self, video_root) -> None:
-        self._video_root = None if video_root is None else str(video_root)
-        self._persist()
+        from coach_app.settings import set_video_root as save_video_root
+
+        save_video_root(video_root)
 
     def video_root(self) -> str | None:
-        return self._video_root
+        from coach_app.settings import video_root as saved_video_root
+
+        return saved_video_root()
 
     def set_transcript_folder(self, transcript_folder) -> None:
-        self._transcript_folder = transcript_folder
-        self._persist()
+        from coach_app.settings import set_transcript_folder as save_transcript_folder
+
+        save_transcript_folder(transcript_folder)
 
     def transcript_folder(self) -> str | None:
-        return self._transcript_folder
+        from coach_app.settings import transcript_folder as saved_transcript_folder
+
+        return saved_transcript_folder()
 
     def resolve_playback(
         self,
@@ -759,8 +763,6 @@ class CuratedStore:
             "unit_histories": self._unit_histories,
             "next_id": self._next_id,
             "seed_imported": self._seed_imported,
-            "video_root": self._video_root,
-            "transcript_folder": self._transcript_folder,
             "design_sessions": self._design_sessions,
             "sheets": self._sheets,
             "current_topic": self._current_topic,
@@ -778,6 +780,20 @@ class CuratedStore:
             / "seed.json"
         )
         self.import_enrichment_seed(json.loads(seed_path.read_text(encoding="utf-8")))
+
+    def _migrate_playback_folders(self, payload: dict) -> None:
+        """Move playback folders saved on the curated store into settings."""
+        from coach_app.settings import (
+            set_transcript_folder as save_transcript_folder,
+            set_video_root as save_video_root,
+            transcript_folder as saved_transcript_folder,
+            video_root as saved_video_root,
+        )
+
+        if saved_video_root() is None and payload.get("video_root"):
+            save_video_root(payload.get("video_root"))
+        if saved_transcript_folder() is None and payload.get("transcript_folder"):
+            save_transcript_folder(payload.get("transcript_folder"))
 
     def _restore(self) -> None:
         target = self._location / "state"
@@ -798,9 +814,8 @@ class CuratedStore:
         self._unit_histories = payload.get("unit_histories", {})
         self._next_id = payload.get("next_id", 1)
         self._seed_imported = payload.get("seed_imported", False)
-        self._video_root = payload.get("video_root")
-        self._transcript_folder = payload.get("transcript_folder")
         self._design_sessions = payload.get("design_sessions", {})
+        self._migrate_playback_folders(payload)
         self._sheets = payload.get("sheets", {})
         self._current_topic = payload.get("current_topic")
 
