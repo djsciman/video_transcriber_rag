@@ -226,6 +226,28 @@ def test_job_bar_has_three_tabs_and_settings_is_not_a_tab(tmp_path):
         assert "extracted_index" in form["inputs"]
 
 
+def test_server_factory_is_flask_with_debug_and_reloader_off(tmp_path):
+    import threading
+    from importlib.metadata import version
+
+    import jinja2
+    from flask import Flask
+
+    assert version("flask") == "3.1.3"
+    jinja_version = tuple(int(part) for part in version("jinja2").split(".")[:3])
+    assert jinja_version >= (3, 1, 6)
+    with CoachApp(tmp_path) as app:
+        wsgi = app.httpd.app
+        assert isinstance(wsgi, Flask)
+        assert isinstance(wsgi.jinja_env, jinja2.Environment)
+        assert wsgi.debug is False
+        assert wsgi.config["DEBUG"] is False
+        host, _port = app.httpd.server_address
+        assert host == "127.0.0.1"
+        assert not any("reloader" in thread.name.lower() for thread in threading.enumerate())
+        assert os.environ.get("WERKZEUG_RUN_MAIN") is None
+
+
 def test_shell_binds_this_machine_and_spec70_screens_still_open(tmp_path):
     routes = (
         "/",

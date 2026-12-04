@@ -74,7 +74,7 @@ py -3 -m pip install -e ".[all]"
 
 `organize` pulls in `beautifulsoup4` and `lxml`. The scraper talks to BJJ Fanatics over HTTPS; ffmpeg is used when concatenating chapter files into volumes or remuxing chapter markers.
 
-`coach_app` needs only the standard library at import time. Tests use `pytest` (`py -3 -m pip install pytest`, also listed in `metadata_scraper/requirements.txt`).
+`coach_app` screens are served by Flask 3.1.3 and Jinja2 3.1.6 or newer (`flask` and `jinja2` in `requirements.txt`). Tests use `pytest` (`py -3 -m pip install pytest`, also listed in `metadata_scraper/requirements.txt`).
 
 ## Getting started
 
@@ -105,7 +105,7 @@ py -3 -m pip install -e ".[all]"
    py -3 -m pytest metadata_scraper -c metadata_scraper\pytest.ini -v
    ```
 
-`coach_app` has no install extra. Import it from the repository root, or open the local screens with `py -3 -m coach_app`. Install `pytest` if it is missing: `py -3 -m pip install pytest`.
+`coach_app` has no install extra. Import it from the repository root, or open the local screens with `py -3 -m coach_app`. Install Flask and Jinja2 from `requirements.txt` before opening the screens, and install `pytest` if it is missing: `py -3 -m pip install pytest`.
 
 ## Coach-only advising
 

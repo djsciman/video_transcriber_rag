@@ -5,12 +5,15 @@ from __future__ import annotations
 import argparse
 import html
 import inspect
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import urlencode
+
+from flask import Flask, redirect, request
+from werkzeug.serving import make_server
 
 from coach_app.settings import (
     extracted_index_path,
@@ -261,7 +264,8 @@ class CoachApp:
         self.curate: dict = {}
         self.design_ui: dict = {}
         self.sheet_ui: dict = {}
-        self.httpd = _LocalServer((host, port), _make_handler(self))
+        self.wsgi = _flask_app(self)
+        self.httpd = make_coach_server(self.wsgi, host, port)
         self._thread: Thread | None = None
 
     @property
@@ -296,48 +300,36 @@ class CoachApp:
         self.stop()
 
 
-class _LocalServer(ThreadingHTTPServer):
-    allow_reuse_address = True
+def make_coach_server(flask_app: Flask, host: str, port: int):
+    """Serve the coach on this machine. Debug and the reloader stay off."""
+    flask_app.debug = False
+    flask_app.config["DEBUG"] = False
+    return make_server(host, port, flask_app, threaded=True)
 
 
-def _make_handler(app: CoachApp):
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            parsed = urlparse(self.path)
-            path = parsed.path or "/"
-            screen = screen_for(path)
-            if screen is None or screen.get is None:
-                self._send(404, "text/plain; charset=utf-8", b"Not found")
-                return
-            fields = parse_qs(parsed.query, keep_blank_values=True)
-            body = _call_get(screen, app, fields).encode("utf-8")
-            self._send(200, "text/html; charset=utf-8", body)
+def _flask_app(coach: CoachApp) -> Flask:
+    flask_app = Flask("coach_app")
+    flask_app.debug = False
+    flask_app.config["DEBUG"] = False
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)
 
-        def do_POST(self) -> None:
-            path = urlparse(self.path).path or "/"
-            screen = screen_for(path)
+    @flask_app.route("/", defaults={"subpath": ""}, methods=["GET", "POST"])
+    @flask_app.route("/<path:subpath>", methods=["GET", "POST"])
+    def dispatch(subpath: str):
+        path = f"/{subpath}" if subpath else "/"
+        screen = screen_for(path)
+        if request.method == "POST":
             if screen is None or screen.post is None:
-                self._send(404, "text/plain; charset=utf-8", b"Not found")
-                return
-            length = int(self.headers.get("Content-Length", "0") or "0")
-            raw = self.rfile.read(length).decode("utf-8") if length else ""
-            fields = parse_qs(raw, keep_blank_values=True)
-            location = _invoke(screen.post, app, fields)
-            self.send_response(303)
-            self.send_header("Location", location)
-            self.end_headers()
+                return "Not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
+            fields = {key: request.form.getlist(key) for key in request.form}
+            location = _invoke(screen.post, coach, fields)
+            return redirect(location, code=303)
+        if screen is None or screen.get is None:
+            return "Not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
+        fields = {key: request.args.getlist(key) for key in request.args}
+        return _call_get(screen, coach, fields)
 
-        def log_message(self, format, *args) -> None:
-            return
-
-        def _send(self, status: int, content_type: str, body: bytes) -> None:
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-    return Handler
+    return flask_app
 
 
 def main(argv: list[str] | None = None) -> int:
