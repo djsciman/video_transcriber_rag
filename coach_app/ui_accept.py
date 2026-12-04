@@ -3,10 +3,25 @@
 from __future__ import annotations
 
 import html
+import re
 from urllib.parse import urlencode
 
-from coach_app.extracted_index import ExtractedIndex
-from coach_app.settings import extracted_index_path
+from coach_app.extracted_index import HOP_FIELDS, HOP_WALK_FILTERS, ExtractedIndex
+from coach_app.settings import extracted_index_path, video_root
+
+_HOP_CHOICES = (
+    ("start_occupancy", "Start occupancy", False),
+    ("start_position", "Start position", True),
+    ("move_type", "Type of move", False),
+    ("end_occupancy", "End occupancy", False),
+    ("end_position", "End", True),
+    ("named_move", "Named move", True),
+    ("ruleset", "Ruleset", False),
+)
+_DEFAULT_HOP = "named_move"
+_NUMBERED_STEP = re.compile(r"(?:^|\s)\d+\.\s")
+_NUMBER_BREAK = re.compile(r"\s+(?=\d+\.\s)")
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
 
 
 def accept_body(fields: dict[str, list[str]], *, embedder=None) -> str:
@@ -19,6 +34,13 @@ def accept_body(fields: dict[str, list[str]], *, embedder=None) -> str:
             rows = index.keyword_search(words, kind="techniques")
         if index is not None:
             sitting = _find_technique(index, fields)
+        siblings = ()
+        options: tuple[str, ...] = ()
+        playback = None
+        if index is not None and sitting is not None:
+            siblings = index.siblings(sitting)
+            options = _hop_options(index, fields)
+            playback = _playback_view(index, sitting)
     finally:
         if index is not None:
             index.close()
@@ -26,7 +48,7 @@ def accept_body(fields: dict[str, list[str]], *, embedder=None) -> str:
     return (
         '<div class="accept-frame">\n'
         + _queue_section(words, rows, dimmed=sitting is not None, hint=hint)
-        + _window(words, sitting)
+        + _window(words, sitting, fields, siblings, options, playback)
         + f"<script>{_SITTING_SCRIPT}</script>\n"
         + "</div>\n"
     )
@@ -40,12 +62,16 @@ def post_accept(fields: dict[str, list[str]], *, embedder=None) -> str:
         row = _find_technique(index, fields) if index is not None else None
         if index is None or row is None or action == "back":
             return _list_path(words, row)
-        edits = {"technique_steps": _raw(fields, "technique_steps")}
+        if action == "add_technique":
+            created = index.add_unreviewed_technique(row)
+            return _sitting_path(words, created, fields)
+        edits = _edits(fields)
+        write_corpus = action == "save_and_accept_yes"
         if action == "save":
             index.save(row, edits)
-            return _sitting_path(words, row)
-        if action == "save_and_accept":
-            index.save_and_accept(row, edits)
+            return _sitting_path(words, row, fields)
+        if action in {"save_and_accept", "save_and_accept_yes"}:
+            index.save_and_accept(row, edits, write_back_corpus=write_corpus)
             return _list_path(words, row, hint=True)
         return _list_path(words, row)
     finally:
@@ -77,11 +103,18 @@ def _queue_section(words: str, rows, *, dimmed: bool, hint: bool) -> str:
     )
 
 
-def _window(words: str, row) -> str:
+def _window(words: str, row, fields, siblings, options, playback) -> str:
     if row is None:
         return ""
     back = html.escape(_list_path(words, row), quote=True)
-    steps = html.escape(row.technique_steps)
+    steps = html.escape(_shown_steps(row))
+    note = ""
+    if _shown_steps(row) != row.technique_steps:
+        note = (
+            '<p class="step-note">Line breaks added for this sitting. '
+            "Accept writes this correction to the index. "
+            "Yes also writes it to the corpus.</p>\n"
+        )
     hidden = _hidden(_identity_query(words, row))
     return (
         '<aside class="detail-window is-open" role="dialog" aria-labelledby="sitting-title">\n'
@@ -89,15 +122,233 @@ def _window(words: str, row) -> str:
         '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
         f'<h2 id="sitting-title">{html.escape(row.named_move or "Technique")}</h2>\n'
         f"{_next_step()}"
+        f"{_hop_fields(row, fields, options)}"
         '<label for="technique_steps">Steps</label>\n'
         f'<textarea id="technique_steps" name="technique_steps">{steps}</textarea>\n'
+        f"{note}"
+        f"{_siblings(words, siblings)}\n"
+        f"{_playback_markup(playback)}\n"
         f"{hidden}"
         '<button type="submit" name="action" value="save">Save</button>\n'
         '<button type="submit" name="action" value="save_and_accept" data-leave>'
         "Save and Accept</button>\n"
+        '<button type="submit" name="action" value="save_and_accept_yes" data-leave>'
+        "Yes</button>\n"
         "</form>\n"
         "</aside>\n"
     )
+
+
+def _hop_fields(row, fields, options: tuple[str, ...]) -> str:
+    open_name = _open_hop(fields)
+    labels = {name: label for name, label, _long in _HOP_CHOICES}
+    hiddens = [
+        f'<input type="hidden" name="hop" value="{html.escape(open_name, quote=True)}">'
+    ]
+    buttons = []
+    for name, label, _long in _HOP_CHOICES:
+        current = ' aria-current="true"' if name == open_name else ""
+        buttons.append(
+            "<button type=\"submit\" "
+            f'name="hop" value="{html.escape(name, quote=True)}" '
+            f'formmethod="get"{current}>{html.escape(label)}</button>'
+        )
+        if name == open_name:
+            continue
+        for value in _chosen(fields, row, name):
+            hiddens.append(
+                f'<input type="hidden" name="{html.escape(name, quote=True)}" '
+                f'value="{html.escape(value, quote=True)}">'
+            )
+    long = _is_long(open_name)
+    filter_box = ""
+    select_id = "hop-field"
+    if long:
+        select_id = "hop-values"
+        query = _text(fields, "hop_q")
+        filter_box = (
+            f'<label for="hop-field">Filter {html.escape(labels[open_name])}</label>\n'
+            f'<input id="hop-field" name="hop_q" type="text" '
+            f'value="{html.escape(query, quote=True)}">\n'
+        )
+    chosen = {value.rstrip("*") for value in _chosen(fields, row, open_name)}
+    option_html = []
+    for value in options:
+        selected = " selected" if value.rstrip("*") in chosen else ""
+        option_html.append(
+            f'<option value="{html.escape(value, quote=True)}"{selected}>'
+            f"{html.escape(value)}</option>"
+        )
+    options_markup = "\n".join(option_html)
+    return (
+        '<div class="hop-fields">\n'
+        + "\n".join(hiddens)
+        + "\n"
+        + "\n".join(buttons)
+        + "\n</div>\n"
+        + filter_box
+        + f'<select id="{select_id}" name="{html.escape(open_name, quote=True)}" '
+        + 'multiple size="8">\n'
+        + options_markup
+        + "\n</select>\n"
+        + '<button type="submit" formmethod="get">Apply</button>\n'
+    )
+
+
+def _siblings(words: str, siblings) -> str:
+    items = []
+    for row in siblings:
+        if row.kind == "technique":
+            href = "/accept?" + urlencode(_identity_query(words, row))
+            label = row.named_move or "Technique"
+            items.append(
+                "<li>"
+                f'<a href="{html.escape(href, quote=True)}">{html.escape(label)}</a>'
+                "</li>"
+            )
+        else:
+            items.append(f"<li>{html.escape(row.concept or 'Concept')}</li>")
+    body = "\n".join(items) if items else "<li>No siblings in this chapter yet.</li>"
+    return (
+        "<h3>Siblings</h3>\n"
+        f'<ul class="siblings">\n{body}\n</ul>\n'
+        '<button type="submit" name="action" value="add_technique">Add technique</button>'
+    )
+
+
+def _playback_view(index, row):
+    if not row.showings:
+        return None
+    playback = index.resolve_playback(
+        row, row.showings[0], video_root=video_root() or ""
+    )
+    return playback, row.video_file
+
+
+def _playback_markup(view) -> str:
+    if view is None:
+        return ""
+    playback, volume = view
+    stamp = _start_text(playback.speech_start)
+    if playback.available:
+        href = html.escape(playback.path.as_uri() + "#t=" + stamp, quote=True)
+        control = f'<a id="playback" href="{href}">Playback</a>'
+    else:
+        control = '<button type="button" id="playback">Playback</button>'
+    return (
+        f"{control}\n"
+        f'<p class="playback-note">{html.escape(stamp)} · {html.escape(volume)}</p>'
+    )
+
+
+def _shown_steps(row) -> str:
+    if row.kind != "technique" or row.status == "reviewed":
+        return row.technique_steps
+    return _present_steps(row.technique_steps)
+
+
+def _present_steps(text: str) -> str:
+    if "\n" in text:
+        return text
+    stripped = text.strip()
+    if not stripped:
+        return text
+    if _NUMBERED_STEP.search(stripped):
+        formatted = _NUMBER_BREAK.sub("\n", stripped).strip()
+    else:
+        parts = [
+            part.strip() for part in _SENTENCE_BREAK.split(stripped) if part.strip()
+        ]
+        if len(parts) <= 1:
+            return text
+        formatted = "\n".join(
+            f"{number}. {part}" for number, part in enumerate(parts, start=1)
+        )
+    if formatted == stripped:
+        return text
+    return formatted
+
+
+def _hop_options(index, fields) -> tuple[str, ...]:
+    open_name = _open_hop(fields)
+    filters = {}
+    for name, _label, _long in _HOP_CHOICES:
+        if name == open_name or name not in fields:
+            continue
+        values = [item.strip() for item in fields.get(name, []) if item and item.strip()]
+        if values:
+            filters[name] = values
+    walk_filters = {
+        name: values for name, values in filters.items() if name in HOP_WALK_FILTERS
+    }
+    matched = index.hop_walk(**walk_filters) if walk_filters else index.hop_walk()
+    for name, values in filters.items():
+        if name in HOP_WALK_FILTERS:
+            continue
+        wanted = {value.rstrip("*") for value in values}
+        matched = tuple(
+            item
+            for item in matched
+            if str(getattr(item, name) or "").rstrip("*") in wanted
+        )
+    chips = _chips(matched, open_name)
+    if _is_long(open_name):
+        needle = _text(fields, "hop_q").casefold()
+        if needle:
+            chips = [
+                item
+                for item in chips
+                if needle in item.casefold() or needle in item.rstrip("*").casefold()
+            ]
+    return tuple(chips)
+
+
+def _chips(rows, field: str) -> list[str]:
+    found: dict[str, str] = {}
+    for row in rows:
+        raw = getattr(row, field) or ""
+        if not isinstance(raw, str) or not raw:
+            continue
+        key = raw.rstrip("*")
+        previous = found.get(key)
+        if previous is None or (raw.endswith("*") and not previous.endswith("*")):
+            found[key] = raw
+    return [found[key] for key in sorted(found, key=str.casefold)]
+
+
+def _chosen(fields, row, name: str) -> list[str]:
+    if name in fields:
+        return [item for item in fields.get(name, []) if isinstance(item, str) and item.strip()]
+    current = getattr(row, name) or ""
+    return [current] if current else []
+
+
+def _open_hop(fields) -> str:
+    names = {name for name, _label, _long in _HOP_CHOICES}
+    raw = _last(fields, "hop")
+    return raw if raw in names else _DEFAULT_HOP
+
+
+def _is_long(name: str) -> bool:
+    return any(item[0] == name and item[2] for item in _HOP_CHOICES)
+
+
+def _edits(fields: dict[str, list[str]]) -> dict[str, str]:
+    edits = {"technique_steps": _raw(fields, "technique_steps")}
+    for name in HOP_FIELDS:
+        values: list[str] = []
+        for item in fields.get(name, []):
+            if isinstance(item, str) and item.strip() and item not in values:
+                values.append(item)
+        if len(values) == 1:
+            edits[name] = values[0]
+    return edits
+
+
+def _last(fields: dict[str, list[str]], name: str) -> str:
+    values = fields.get(name) or [""]
+    raw = values[-1] if values else ""
+    return raw.strip() if isinstance(raw, str) else ""
 
 
 def _next_step() -> str:
@@ -128,8 +379,20 @@ def _list_path(words: str, row=None, *, hint: bool = False) -> str:
     return location
 
 
-def _sitting_path(words: str, row) -> str:
-    return "/accept?" + urlencode(_identity_query(words, row))
+def _sitting_path(words: str, row, fields=None) -> str:
+    pairs = list(_identity_query(words, row).items())
+    if fields and "hop" in fields:
+        pairs.append(("hop", _open_hop(fields)))
+    if fields and _text(fields, "hop_q"):
+        pairs.append(("hop_q", _text(fields, "hop_q")))
+    if fields:
+        for name in HOP_FIELDS:
+            if name not in fields:
+                continue
+            for value in fields[name]:
+                if isinstance(value, str) and value:
+                    pairs.append((name, value))
+    return "/accept?" + urlencode(pairs)
 
 
 _SITTING_SCRIPT = """

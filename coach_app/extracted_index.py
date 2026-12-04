@@ -391,6 +391,57 @@ class ExtractedIndex:
             params.extend((exclude_kind, exclude_index))
         return self._query_rows(" AND ".join(clauses), tuple(params))
 
+    def add_unreviewed_technique(self, row: ExtractedRow) -> ExtractedRow:
+        """Insert a blank unreviewed technique in this row's chapter."""
+        current = self._load_sql(row)
+        if current["kind"] != "technique":
+            raise ValueError("Add technique starts from a technique")
+        found = self._conn.execute(
+            """
+            SELECT COALESCE(MAX(array_index), -1) FROM extract
+            WHERE video_file = ? AND chapter_title = ? AND chapter_start = ?
+              AND kind = 'technique'
+            """,
+            (
+                current["video_file"],
+                current["chapter_title"],
+                current["chapter_start"],
+            ),
+        ).fetchone()
+        array_index = int(found[0]) + 1
+        hops = {field: "" for field in HOP_FIELDS}
+        self._upsert(
+            video_file=current["video_file"],
+            chapter_title=current["chapter_title"],
+            chapter_start=current["chapter_start"],
+            kind="technique",
+            array_index=array_index,
+            status="unreviewed",
+            unique_identifier="",
+            hops=hops,
+            technique_steps="",
+            main_ideas="",
+            concept="",
+            instructor=current["instructor"],
+            instructional=current["instructional"],
+            extract={},
+            transcript_folder=current["transcript_folder"],
+            corpus_json_path=current["corpus_json_path"],
+            embedding=self._embedding_blob(""),
+        )
+        created = self._query_rows(
+            "video_file = ? AND chapter_title = ? AND chapter_start = ?"
+            " AND kind = ? AND array_index = ?",
+            (
+                current["video_file"],
+                current["chapter_title"],
+                current["chapter_start"],
+                "technique",
+                array_index,
+            ),
+        )
+        return created[0]
+
     def resolve_playback(self, row: ExtractedRow, showing: Showing, *, video_root) -> Playback:
         path, speech_start, available = resolve_video_playback(
             video_root=video_root,

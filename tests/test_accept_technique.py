@@ -1,16 +1,18 @@
 """Accept one technique from Look for Words. Drive HTTP, then the extracted index."""
 
+import json
 import re
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from coach_app.app import CoachApp
 from coach_app.extracted_index import ExtractedIndex
-from coach_app.settings import set_extracted_index_path
+from coach_app.settings import set_extracted_index_path, set_video_root
 from tests.test_coach_app_shell import _Chrome, _Page, _get, _post
 from tests.test_extracted_index import (
     PROCESS_TECHNIQUE,
     RESHOOT_TECHNIQUE,
+    _process_chapter,
     _stub_embedder,
     _volume,
 )
@@ -283,3 +285,360 @@ def test_back_drops_edits_and_save_and_accept_mints_one_identifier(tmp_path):
         assert kept.status == "reviewed"
         assert kept.technique_steps == SECOND_STEPS
         assert kept.unique_identifier == minted.unique_identifier
+
+
+PACKED_STEPS = (
+    "Close the distance and keep the elbow in. Scoop and finish on top."
+)
+PRESENTED_STEPS = (
+    "1. Close the distance and keep the elbow in.\n"
+    "2. Scoop and finish on top."
+)
+OTHER_VIDEO = "Enter The System - S01E01 - Volume 1.mp4"
+
+
+def _packed_index(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_APP_SETTINGS_PATH", str(tmp_path / "settings.json"))
+    monkeypatch.chdir(tmp_path)
+    packed = {**RESHOOT_TECHNIQUE, "technique_steps": PACKED_STEPS}
+    payload = {
+        "video_file": "Butterfly by Marcelo Garcia - S01E01 - Volume 1.mp4",
+        "instructor": "Marcelo Garcia",
+        "instructional": "Butterfly by Marcelo Garcia",
+        "chapters": [
+            {
+                "title": "SHOOT & RESHOOT",
+                "start": 1627.0,
+                "end": 1897.0,
+                "techniques": [packed],
+                "concepts": [CONCEPT_ABOUT_RESHOOT],
+            }
+        ],
+    }
+    (tmp_path / "volume.json").write_text(json.dumps(payload), encoding="utf-8")
+    location = tmp_path / "extracted.sqlite"
+    index = ExtractedIndex.open(location, embedder=_stub_embedder)
+    index.ingest_chapter(
+        {
+            "video_file": payload["video_file"],
+            "instructor": "Marcelo Garcia",
+            "instructional": "Butterfly by Marcelo Garcia",
+        },
+        payload["chapters"][0],
+        corpus_json_path="volume.json",
+    )
+    index.ingest_chapter(
+        {
+            "video_file": payload["video_file"],
+            "instructor": "Marcelo Garcia",
+            "instructional": "Butterfly by Marcelo Garcia",
+        },
+        {
+            "title": "KNEE SLICE",
+            "start": 10.0,
+            "techniques": [{**PROCESS_TECHNIQUE, "named_move": "Knee slice"}],
+        },
+    )
+    index.ingest_chapter(
+        {
+            "video_file": OTHER_VIDEO,
+            "instructor": "John Danaher",
+            "instructional": "Enter The System",
+        },
+        {
+            "title": "SHOOT & RESHOOT",
+            "start": 1627.0,
+            "techniques": [{**PROCESS_TECHNIQUE, "named_move": "Other sweep"}],
+        },
+    )
+    index.close()
+    set_extracted_index_path(location)
+    return location
+
+
+def _sibling_labels(markup: str) -> list[str]:
+    class _List(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.labels: list[str] = []
+            self._on = False
+            self._chunks: list[str] = []
+
+        def handle_starttag(self, tag, attrs) -> None:
+            if tag == "ul" and dict(attrs).get("class") == "siblings":
+                self._on = True
+
+        def handle_endtag(self, tag) -> None:
+            if tag == "ul" and self._on:
+                self._on = False
+            if tag == "li" and self._on:
+                self.labels.append(" ".join("".join(self._chunks).split()))
+                self._chunks = []
+
+        def handle_data(self, data) -> None:
+            if self._on:
+                self._chunks.append(data)
+
+    parser = _List()
+    parser.feed(markup)
+    return parser.labels
+
+
+def test_add_technique_sibling_and_accept_stores_presented_steps(tmp_path, monkeypatch):
+    location = _packed_index(tmp_path, monkeypatch)
+    with CoachApp(tmp_path, embedder=_stub_embedder) as app:
+        base = app.url.rstrip("/")
+        queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
+        href = next(href for href, label in _Page(queue).links if label == "Butterfly sweep")
+        opened = _get(base + href)
+        form = _sitting_form(opened)
+        assert form["textareas"]["technique_steps"] == PRESENTED_STEPS
+        labels = _sibling_labels(opened)
+        assert CONCEPT_ABOUT_RESHOOT in labels
+        assert "Knee slice" not in labels
+        assert "Other sweep" not in labels
+        added_page = _posted(base, form, action="add_technique")
+        assert 'role="dialog"' in added_page
+        assert _Fields(added_page).textareas["technique_steps"] == ""
+
+        index = ExtractedIndex.open(location, embedder=_stub_embedder)
+        try:
+            original = index.keyword_search("reshoot", kind="techniques")[0]
+            siblings = index.siblings(original)
+        finally:
+            index.close()
+        created = [row for row in siblings if row.kind == "technique"]
+        assert len(created) == 1
+        assert created[0].status == "unreviewed"
+        assert created[0].unique_identifier == ""
+        assert created[0].named_move == ""
+        assert created[0].instructional == original.instructional
+        assert created[0].video_file == original.video_file
+        assert created[0].chapter_title == original.chapter_title
+        assert created[0].chapter_start == original.chapter_start
+        assert any(row.kind == "concept" and row.concept == CONCEPT_ABOUT_RESHOOT for row in siblings)
+
+        reopened = _get(base + href)
+        held = _posted(
+            base,
+            _sitting_form(reopened),
+            technique_steps=PRESENTED_STEPS,
+            action="save_and_accept",
+        )
+        assert 'role="dialog"' not in held
+        corpus = json.loads((tmp_path / "volume.json").read_text(encoding="utf-8"))
+        assert corpus["chapters"][0]["techniques"][0]["technique_steps"] == PACKED_STEPS
+        index = ExtractedIndex.open(location, embedder=_stub_embedder)
+        try:
+            stored = index.keyword_search("reshoot", kind="techniques")[0]
+            assert stored.technique_steps == PRESENTED_STEPS
+            assert stored.status == "reviewed"
+            again = next(
+                link for link, label in _Page(held).links if label == "Butterfly sweep"
+            )
+            yes_page = _get(base + again)
+            _posted(
+                base,
+                _sitting_form(yes_page),
+                technique_steps=PRESENTED_STEPS,
+                action="save_and_accept_yes",
+            )
+            stored = index.keyword_search("reshoot", kind="techniques")[0]
+        finally:
+            index.close()
+        written = json.loads((tmp_path / "volume.json").read_text(encoding="utf-8"))
+        assert written["chapters"][0]["techniques"][0]["technique_steps"] == PRESENTED_STEPS
+        assert stored.technique_steps == PRESENTED_STEPS
+
+
+def test_numbered_packed_steps_gain_line_breaks(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_APP_SETTINGS_PATH", str(tmp_path / "settings.json"))
+    packed = {
+        **RESHOOT_TECHNIQUE,
+        "technique_steps": "1. Close the distance. 2. Finish on top.",
+    }
+    location = tmp_path / "extracted.sqlite"
+    index = ExtractedIndex.open(location, embedder=_stub_embedder)
+    index.ingest_chapter(_volume(), _reshoot_chapter(techniques=[packed]))
+    index.close()
+    set_extracted_index_path(location)
+    with CoachApp(tmp_path, embedder=_stub_embedder) as app:
+        opened = _open_reshoot(app.url.rstrip("/"))
+    assert _sitting_form(opened)["textareas"]["technique_steps"] == (
+        "1. Close the distance.\n2. Finish on top."
+    )
+
+
+def _option_values(markup: str, name: str) -> list[tuple[str, str]]:
+    match = re.search(
+        rf'<select[^>]*name="{re.escape(name)}"[^>]*>(.*?)</select>',
+        markup,
+        re.S,
+    )
+    assert match is not None
+    return re.findall(r'<option value="([^"]*)"([^>]*)>', match.group(1))
+
+
+def _hop_index(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_APP_SETTINGS_PATH", str(tmp_path / "settings.json"))
+    starred = {**RESHOOT_TECHNIQUE, "named_move": "Butterfly sweep*"}
+    closed = {
+        **PROCESS_TECHNIQUE,
+        "named_move": "Hip bump sweep",
+        "start_position": "closed-guard",
+        "end_position": "mount",
+    }
+    location = tmp_path / "extracted.sqlite"
+    index = ExtractedIndex.open(location, embedder=_stub_embedder)
+    index.ingest_chapter(_volume(), _reshoot_chapter(techniques=[starred]))
+    index.ingest_chapter(_volume(), _process_chapter())
+    index.ingest_chapter(
+        _volume(),
+        {
+            "title": "HIP BUMP",
+            "start": 40.0,
+            "techniques": [closed],
+        },
+    )
+    index.close()
+    set_extracted_index_path(location)
+    return location
+
+
+def _open_reshoot(base: str, **params: str) -> str:
+    queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
+    href = next(href for href, label in _Page(queue).links if "Butterfly sweep" in label)
+    query = parse_qs(urlparse(href).query)
+    flat = {key: value[0] for key, value in query.items()}
+    flat.update(params)
+    return _get(base + "/accept?" + urlencode(flat))
+
+
+def test_one_hop_field_filters_remaining_values_and_keeps_a_starred_chip(
+    tmp_path, monkeypatch
+):
+    location = _hop_index(tmp_path, monkeypatch)
+    with CoachApp(tmp_path, embedder=_stub_embedder) as app:
+        base = app.url.rstrip("/")
+        named = _open_reshoot(base, hop="named_move")
+        dialog = named.split('role="dialog"', 1)[1]
+        assert dialog.count("<select ") == 1
+        assert 'name="hop_q"' in dialog
+        assert 'id="hop-field"' in dialog
+        assert "multiple" in re.search(r"<select\b[^>]*>", dialog).group(0)
+        assert "standing" not in dialog
+        names = [value for value, _attrs in _option_values(named, "named_move")]
+        assert names.count("Butterfly sweep*") == 1
+        assert "Butterfly sweep" not in names
+        assert "Hip bump sweep" in names
+        narrowed = _open_reshoot(base, hop="named_move", hop_q="hip")
+        assert [value for value, _attrs in _option_values(narrowed, "named_move")] == [
+            "Hip bump sweep"
+        ]
+        end = _open_reshoot(base, hop="end_position")
+        end_dialog = end.split('role="dialog"', 1)[1]
+        assert end_dialog.count("<select ") == 1
+        assert 'name="end_position"' in end_dialog
+        assert 'name="hop_q"' in end_dialog
+        ends = [value for value, _attrs in _option_values(end, "end_position")]
+        assert [value for value in ends if value.rstrip("*") == "mount"] == ["mount*"]
+        short = _open_reshoot(base, hop="ruleset")
+        short_dialog = short.split('role="dialog"', 1)[1]
+        assert 'name="hop_q"' not in short_dialog
+        assert "multiple" in re.search(r"<select\b[^>]*>", short_dialog).group(0)
+        assert [value for value, _attrs in _option_values(short, "ruleset")] == ["no-gi"]
+        either = _open_with(
+            base,
+            [
+                ("hop", "named_move"),
+                ("start_position", "butterfly-guard"),
+                ("start_position", "closed-guard"),
+            ],
+        )
+        either_names = {value for value, _attrs in _option_values(either, "named_move")}
+        assert either_names == {"Butterfly sweep*", "Hip bump sweep"}
+        closed_only = _open_with(
+            base,
+            [("hop", "named_move"), ("start_position", "closed-guard")],
+        )
+        assert [value for value, _attrs in _option_values(closed_only, "named_move")] == [
+            "Hip bump sweep"
+        ]
+        starts = _open_with(
+            base,
+            [
+                ("hop", "start_position"),
+                ("start_position", "butterfly-guard"),
+                ("start_position", "closed-guard"),
+            ],
+        )
+        selected = [
+            value
+            for value, attrs in _option_values(starts, "start_position")
+            if "selected" in attrs
+        ]
+        assert selected == ["butterfly-guard", "closed-guard"]
+        opened = _open_reshoot(base)
+        _posted(base, _sitting_form(opened), named_move="Hip bump sweep", action="save")
+    index = ExtractedIndex.open(location, embedder=_stub_embedder)
+    try:
+        edited = index.keyword_search("reshoot", kind="techniques")[0]
+    finally:
+        index.close()
+    assert edited.named_move == "Hip bump sweep"
+    assert edited.status == "unreviewed"
+
+
+def _open_with(base: str, extra: list[tuple[str, str]]) -> str:
+    queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
+    href = next(href for href, label in _Page(queue).links if "Butterfly sweep" in label)
+    identity = parse_qs(urlparse(href).query)
+    pairs = [(key, value) for key, values in identity.items() for value in values]
+    return _get(base + "/accept?" + urlencode(pairs + extra))
+
+
+def test_playback_starts_at_first_showing_and_keeps_a_missing_file(tmp_path, monkeypatch):
+    _packed_index(tmp_path, monkeypatch)
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    set_video_root(videos)
+    video_name = "Butterfly by Marcelo Garcia - S01E01 - Volume 1.mp4"
+    with CoachApp(tmp_path, embedder=_stub_embedder) as app:
+        base = app.url.rstrip("/")
+        missing = _open_reshoot(base)
+        note = re.search(r'<p class="playback-note">(.*?)</p>', missing).group(1)
+        assert "1637.22" in note
+        assert "1627" not in note
+        assert video_name in note
+        assert 'id="sitting-title">Butterfly sweep</h2>' in missing
+        assert '<button type="button" id="playback">Playback</button>' in missing
+        (videos / video_name).write_bytes(b"")
+        ready = _open_reshoot(base)
+        tag = re.search(r'<a id="playback"[^>]*>', ready).group(0)
+        assert "t=1637.22" in tag
+        assert "Volume" in tag
+        ready_note = re.search(r'<p class="playback-note">(.*?)</p>', ready).group(1)
+        assert "1637.22" in ready_note
+        assert video_name in ready_note
+        assert 'id="sitting-title">Butterfly sweep</h2>' in ready
+
+
+def test_tab_reaches_the_open_hop_field_add_technique_and_playback(tmp_path, monkeypatch):
+    _packed_index(tmp_path, monkeypatch)
+    with CoachApp(tmp_path, embedder=_stub_embedder) as app:
+        base = app.url.rstrip("/")
+        opened = _open_reshoot(base)
+    dialog = opened.split('role="dialog"', 1)[1]
+    hop_at = dialog.index('id="hop-field"')
+    add_at = dialog.index(">Add technique<")
+    play_at = dialog.index(">Playback<")
+    assert hop_at < add_at < play_at
+    hop_tag = dialog[dialog.rfind("<", 0, hop_at) : dialog.index(">", hop_at)]
+    add_tag = dialog[dialog.rfind("<", 0, add_at) : add_at]
+    play_tag = dialog[dialog.rfind("<", 0, play_at) : play_at]
+    assert "tabindex" not in hop_tag
+    assert "tabindex" not in add_tag
+    assert "tabindex" not in play_tag
+    assert 'formmethod="get"' in dialog
+    assert 'value="end_position"' in dialog
+    assert 'value="start_position"' in dialog

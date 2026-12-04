@@ -165,6 +165,9 @@ input[type="text"], select {
   padding: 0 0.55rem;
   width: 100%;
 }
+.hop-fields { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.hop-fields button[aria-current="true"] { border-color: var(--accent); }
+select[multiple] { min-height: 8rem; }
 button {
   padding: 0 0.7rem;
   cursor: pointer;
