@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PROTOTYPE — Three-job shell</title>
+  <!--
+    Three shell structures, switchable via ?variant=.
+    A Rail and stage. B Bar and sheet. C Return stack.
+    Throwaway. Does not write disk. Do not merge as product code.
+    Inner Accept, Curate, and Build regions restate locked layouts.
+    The shells disagree about where jobs, dual signals, and next-step sit.
+  -->
+  <style>
+    :root {
+      --ground: #16181d;
+      --surface: #22252c;
+      --ink: #f4f4f5;
+      --ink-2: #d4d8e0;
+      --accent: #4f46e5;
+      --accent-soft: #312e81;
+      --inner-ink: #e0e7ff;
+      --hover: #2c3038;
+      --line: #3a3f4b;
+      --radius: 5px;
+      --control: 28px;
+      --space: 0.65rem;
+      --green-box: 2px dotted #16a34a;
+      --red-box: 2px dotted #dc2626;
+      --sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.4;
+      color: var(--ink);
+      background: var(--ground);
+      padding-bottom: 4.5rem;
+    }
+    button, input, select {
+      font: inherit;
+      color: var(--ink);
+      min-height: var(--control);
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      padding: 0 0.55rem;
+    }
+    button { cursor: pointer; }
+    button:hover, .row:hover { background: var(--hover); }
+    button[aria-current="true"], .row[aria-current="true"] {
+      background: var(--accent-soft);
+      color: var(--ink);
+      border-color: var(--accent);
+    }
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    a { color: var(--inner-ink); }
+    .banner, .proto {
+      border: var(--red-box);
+    }
+    .banner {
+      background: #7f1d1d;
+      color: #fafaf9;
+      padding: 0.55rem 1rem;
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+      align-items: baseline;
+    }
+    .banner strong { color: #fecaca; }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 0.7rem 1rem 0; }
+    .proto {
+      background: #2a1215;
+      border-radius: var(--radius);
+      padding: 0.65rem 0.8rem;
+      margin-bottom: 0.7rem;
+    }
+    .proto summary { cursor: pointer; font-weight: 600; }
+    .proto p, .helper { color: var(--ink-2); margin: 0.35rem 0; }
+    .scenarios { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .proposed {
+      border: var(--green-box);
+      background: var(--ground);
+      min-height: 640px;
+      border-radius: var(--radius);
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--control);
+      padding: 0 0.55rem;
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--line);
+    }
+    .chip.inner { background: var(--accent-soft); color: var(--inner-ink); border-color: transparent; }
+    .signals { display: flex; gap: 0.4rem; align-items: center; margin: 0; flex-wrap: wrap; }
+    .kicker { font-size: 14px; color: var(--ink); margin: 0 0 0.3rem; }
+    .stage, .sheet, .stack-body, .context {
+      background: var(--surface);
+      padding: var(--space);
+    }
+    .rail-shell { display: grid; grid-template-columns: 196px 1fr; min-height: 640px; }
+    .rail {
+      background: #12141a;
+      padding: var(--space);
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      border-right: 1px solid var(--line);
+    }
+    .rail button, .jobs-pop button { width: 100%; text-align: left; }
+    .bar .jobs button, .bar > button, .return-bar button, .flow-bar button { width: auto; }
+    .rail .spacer { flex: 1; }
+    .rail .settings { margin-top: 0.8rem; border-top: 1px solid var(--line); padding-top: 0.6rem; }
+    .bar-shell { display: flex; flex-direction: column; min-height: 640px; }
+    .bar {
+      display: flex;
+      gap: 0.4rem;
+      align-items: center;
+      padding: var(--space);
+      background: #12141a;
+      border-bottom: 1px solid var(--line);
+    }
+    .bar .jobs { display: flex; gap: 0.4rem; }
+    .bar .jobs button { width: auto; }
+    .bar .spacer { flex: 1; }
+    .sheet-wrap { display: grid; grid-template-columns: 280px 1fr; flex: 1; min-height: 0; }
+    .sheet-wrap.solo { grid-template-columns: 1fr; }
+    .context { border-right: 1px solid var(--line); }
+    .sheet { border-left: 2px solid var(--accent); display: flex; flex-direction: column; }
+    .sheet .foot { margin-top: auto; padding-top: 0.6rem; }
+    .stack-shell { display: flex; flex-direction: column; min-height: 640px; }
+    .return-bar, .flow-bar {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      padding: 0.4rem var(--space);
+      background: #12141a;
+      border-bottom: 1px solid var(--line);
+    }
+    .return-bar h1, .flow-bar h2 { font-size: 14px; font-weight: 600; margin: 0; flex: 1; }
+    .jobs-menu { position: relative; }
+    .jobs-menu > button { width: auto; }
+    .jobs-pop {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 4px);
+      z-index: 5;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 0.4rem;
+      width: 220px;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .jobs-pop hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 0.2rem 0; }
+    .between { padding: 0.4rem var(--space); background: #1a1c22; }
+    .chassis { display: grid; grid-template-columns: 200px 240px 1fr; gap: var(--space); }
+    .queue, .look, .sitting, .card, .tree, .marks, .draft, .pages {
+      background: var(--ground);
+      padding: var(--space);
+      border-radius: var(--radius);
+    }
+    .row, .mark {
+      display: flex;
+      width: 100%;
+      justify-content: space-between;
+      gap: 0.4rem;
+      margin-bottom: 0.35rem;
+      text-align: left;
+    }
+    .star { color: #fecaca; }
+    .draft { display: grid; grid-template-columns: 0.8fr 0.9fr 1.2fr; gap: var(--space); }
+    .class-card { border-left: 4px solid var(--accent); padding-left: 0.5rem; }
+    .pages { display: flex; gap: var(--space); }
+    .sheet-page {
+      width: 180px;
+      min-height: 120px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 0.4rem;
+    }
+    .tree ul { margin: 0.2rem 0 0.2rem 1rem; padding: 0; }
+    .marks { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+    .mark { width: auto; margin: 0; }
+    .dialog-back {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+    .dialog {
+      width: min(440px, 92vw);
+      background: var(--surface);
+      border: var(--green-box);
+      border-radius: var(--radius);
+      padding: 0.8rem;
+    }
+    .dialog label { display: block; margin: 0.45rem 0; }
+    .dialog input { width: 100%; }
+    .next { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+    .next p { margin: 0; flex: 1 1 220px; }
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 0.7rem;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 0.4rem;
+      align-items: center;
+      background: #fafaf9;
+      color: #1c1917;
+      border: var(--red-box);
+      border-radius: 999px;
+      padding: 0.3rem 0.45rem;
+      z-index: 30;
+    }
+    .switcher button { color: #1c1917; background: #fff; min-width: 28px; }
+    .switcher strong { color: #1c1917; padding: 0 0.35rem; }
+    pre#state-json { white-space: pre-wrap; margin: 0.4rem 0 0; color: var(--ink-2); font-size: 12px; }
+    @media (max-width: 900px) {
+      .rail-shell, .chassis, .draft, .sheet-wrap { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <strong>PROTOTYPE — not the coach app.</strong>
+    <span>Green dotted = proposed shell. Red dotted = prototype chrome only.</span>
+    <span>Does not write disk. Do not merge.</span>
+  </div>
+  <div class="wrap">
+    <details class="proto" open>
+      <summary>Question — how the three-job shell is arranged</summary>
+      <p>A Rail and stage: jobs live in a left rail. Settings sits under a rule at the foot of the rail, not as a fourth job. An inner flow replaces the stage. The rail keeps the outer job.</p>
+      <p>B Bar and sheet: jobs live in a top bar. Settings is the far-right control. An inner flow covers the work in a sheet. A left strip keeps the lesson or row you will return to.</p>
+      <p>C Return stack: the work is the page. Jobs hide in a Jobs menu, with Settings below a divider in that menu. An inner flow adds a second bar. Guidance sits between the bars.</p>
+    </details>
+    <div class="proto scenarios" id="scenarios">
+      <button type="button" data-act="scenario" data-scenario="accept">Accept home</button>
+      <button type="button" data-act="scenario" data-scenario="build">Build while Accept is unfinished</button>
+      <button type="button" data-act="scenario" data-scenario="portable">Accept one citation on the unit</button>
+      <button type="button" data-act="scenario" data-scenario="catalog">Hop catalog from the unit</button>
+      <button type="button" data-act="scenario" data-scenario="settings">Settings</button>
+    </div>
+    <div id="app"></div>
+    <div class="proto" id="state-panel">
+      <strong>State</strong>
+      <pre id="state-json"></pre>
+    </div>
+  </div>
+  <div class="switcher" id="switcher">
+    <button type="button" id="prev" aria-label="Previous variant">←</button>
+    <strong id="switch-label">A</strong>
+    <button type="button" id="next" aria-label="Next variant">→</button>
+  </div>
+  <script>
+    var VARIANTS = [
+      { id: "A", name: "Rail and stage" },
+      { id: "B", name: "Bar and sheet" },
+      { id: "C", name: "Return stack" }
+    ];
+    var ROWS = {
+      hip: { title: "Hip bump sweep", kind: "technique", instructor: "John Danaher", volume: "Half Guard Passing and Dynamic Pins", chapter: "Hip bump", ruleset: "gi" },
+      reshoot: { title: "Reshoot the butterfly sweep", kind: "technique", instructor: "John Danaher", volume: "Half Guard Passing and Dynamic Pins", chapter: "Butterfly", ruleset: "gi", star: true },
+      elbow: { title: "Keep the far elbow glued", kind: "concept", instructor: "John Danaher", volume: "Half Guard Passing and Dynamic Pins", chapter: "HIP BUMP SWEEP", ruleset: "gi" }
+    };
+    var state = {
+      variant: "A",
+      outer: "accept",
+      flow: null,
+      phase: "design",
+      draftMode: "read",
+      curateTab: "queue",
+      rowId: "reshoot",
+      lessonId: "reshoot",
+      sitting: false,
+      settings: false,
+      menu: false,
+      next: null,
+      banner: "",
+      query: "",
+      reviewed: { hip: true, elbow: true, reshoot: false },
+      minted: {
+        hip: "a1b2c3d4-e5f6-4789-a012-3456789abcde",
+        elbow: "b2c3d4e5-f6a7-4890-b123-456789abcdef"
+      },
+      unreviewedLabel: 4812,
+      writeBack: false,
+      videoRoot: "W:/BJJ Instructional Videos Jellyfin",
+      transcriptFolder: "C:/Users/dumbo/Documents/GitHub/bjj_transcripts/library",
+      indexPath: "local extracted index",
+      returnSnap: null,
+      lastChanged: "Opened Accept home."
+    };
+
+    function esc(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+    function countLabel() {
+      return String(state.unreviewedLabel).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
+    function row() { return ROWS[state.rowId]; }
+    function lesson() { return ROWS[state.lessonId]; }
+    function phaseLabel() {
+      return { briefing: "Briefing", finder: "Finder", design: "Design", draft: "Draft", print: "Print" }[state.phase];
+    }
+    function outerName() {
+      return { accept: "Accept", curate: "Curate", build: "Build a unit" }[state.outer];
+    }
+    function flowName() {
+      return { accept: "Accept", curate: "Curate", systems: "Systems", catalog: "Hop catalog" }[state.flow] || "";
+    }
+    function returnText() {
+      if (!state.returnSnap) return "";
+      return state.returnSnap.label;
+    }
+    function variantMeta() {
+      for (var i = 0; i < VARIANTS.length; i++) if (VARIANTS[i].id === state.variant) return VARIANTS[i];
+      return VARIANTS[0];
+    }
+
+    function readUrl() {
+      var q = new URLSearchParams(location.search);
+      var v = (q.get("variant") || "A").toUpperCase();
+      state.variant = (v === "B" || v === "C") ? v : "A";
+      var outer = q.get("outer");
+      if (outer === "curate" || outer === "build" || outer === "accept") state.outer = outer;
+      var flow = q.get("flow");
+      state.flow = (flow === "accept" || flow === "curate" || flow === "systems" || flow === "catalog") ? flow : null;
+      var phase = q.get("phase");
+      if (phase === "briefing" || phase === "finder" || phase === "design" || phase === "draft" || phase === "print") state.phase = phase;
+      if (q.get("draft") === "edit") state.draftMode = "edit";
+      if (q.get("row") && ROWS[q.get("row")]) state.rowId = q.get("row");
+      if (q.get("lesson") && ROWS[q.get("lesson")]) state.lessonId = q.get("lesson");
+      state.settings = q.get("settings") === "1";
+      if (q.get("scenario")) applyScenario(q.get("scenario"), true);
+      legalize();
+    }
+    function writeUrl() {
+      var q = new URLSearchParams();
+      q.set("variant", state.variant);
+      q.set("outer", state.outer);
+      if (state.flow) q.set("flow", state.flow);
+      q.set("phase", state.phase);
+      q.set("row", state.rowId);
+      q.set("lesson", state.lessonId);
+      if (state.draftMode === "edit") q.set("draft", "edit");
+      if (state.settings) q.set("settings", "1");
+      history.replaceState(null, "", location.pathname + "?" + q.toString());
+    }
+    function legalize() {
+      if (state.outer === "accept" && state.flow && state.flow !== "accept") {
+        state.flow = null;
+        state.lastChanged = "Accept home does not open Hop catalog or Systems.";
+      }
+      if (state.outer === "accept") state.flow = null;
+    }
+    function snapshot() {
+      var label = outerName();
+      if (state.outer === "build") label = "Tight waist · " + phaseLabel() + " · " + lesson().title;
+      else label = outerName() + " · " + row().title;
+      state.returnSnap = {
+        outer: state.outer,
+        phase: state.phase,
+        rowId: state.rowId,
+        lessonId: state.lessonId,
+        curateTab: state.curateTab,
+        sitting: state.sitting,
+        label: label
+      };
+    }
+    function openFlow(name) {
+      if (state.outer === "accept" && name !== "accept") {
+        state.lastChanged = "Accept home does not open " + ({ catalog: "Hop catalog", systems: "Systems", curate: "Curate" }[name] || name) + ".";
+        return;
+      }
+      if (!state.flow) snapshot();
+      state.flow = name;
+      state.menu = false;
+      state.lastChanged = "Opened " + flowName() + " on this screen. Returns to " + returnText() + ".";
+    }
+    function closeFlow() {
+      var snap = state.returnSnap;
+      var where = returnText();
+      if (snap) {
+        state.outer = snap.outer;
+        state.phase = snap.phase;
+        state.rowId = snap.rowId;
+        state.lessonId = snap.lessonId;
+        state.curateTab = snap.curateTab;
+        state.sitting = false;
+      }
+      state.flow = null;
+      state.returnSnap = null;
+      state.lastChanged = "Closed the inner flow. Back to " + (where || outerName()) + ".";
+    }
+    function hop(job) {
+      var leftFlow = state.flow;
+      state.outer = job;
+      state.flow = null;
+      state.returnSnap = null;
+      state.sitting = false;
+      state.menu = false;
+      state.next = null;
+      if (job === "accept") state.banner = "";
+      var extra = leftFlow ? " Left the inner flow unfinished." : "";
+      state.lastChanged = "Hopped to " + outerName() + "." + extra + " " + countLabel() + " still unreviewed. Nothing required Accept to finish first.";
+    }
+    function applyScenario(name, silent) {
+      state.settings = false;
+      state.menu = false;
+      state.next = null;
+      state.banner = "";
+      state.returnSnap = null;
+      state.sitting = false;
+      if (name === "accept") {
+        state.outer = "accept";
+        state.flow = null;
+        state.rowId = "reshoot";
+        if (!silent) state.lastChanged = "Accept home. The queue is still open.";
+      } else if (name === "build") {
+        state.outer = "build";
+        state.flow = null;
+        state.phase = "design";
+        state.lessonId = "reshoot";
+        if (!silent) state.lastChanged = "Opened Build a unit with " + countLabel() + " still unreviewed.";
+      } else if (name === "portable") {
+        state.outer = "build";
+        state.phase = "draft";
+        state.lessonId = "reshoot";
+        state.rowId = "reshoot";
+        state.flow = null;
+        openFlow("accept");
+      } else if (name === "catalog") {
+        state.outer = "build";
+        state.phase = "design";
+        state.lessonId = "hip";
+        state.flow = null;
+        openFlow("catalog");
+      } else if (name === "settings") {
+        state.outer = "curate";
+        state.flow = null;
+        state.curateTab = "queue";
+        state.settings = true;
+        if (!silent) state.lastChanged = "Settings is a control on Curate, not a job.";
+      }
+    }
+    function onSave() {
+      state.next = { text: "Curate this row when you want. The rest of the queue can wait." };
+      state.lastChanged = "Saved " + row().title + ". Still unreviewed. Next step is guidance, not a gate.";
+    }
+    function onSaveAccept() {
+      if (!state.reviewed[state.rowId]) {
+        state.reviewed[state.rowId] = true;
+        state.minted[state.rowId] = "c0ffee00-1470-4000-8000-000000000147";
+        if (state.unreviewedLabel > 0) state.unreviewedLabel -= 1;
+      }
+      state.next = { text: "Curate this row when you want. Other unreviewed rows stay where they are." };
+      state.lastChanged = "Accepted " + row().title + ". Minted a unique identifier. " + countLabel() + " still unreviewed.";
+    }
+    function takeNext() {
+      state.next = null;
+      if (state.outer === "accept") {
+        state.outer = "curate";
+        state.flow = null;
+        state.returnSnap = null;
+        state.sitting = true;
+        state.curateTab = "queue";
+        state.lastChanged = "Guidance only: hopped to Curate for this row. The queue did not have to finish.";
+        return;
+      }
+      if (!state.returnSnap) snapshot();
+      state.flow = "curate";
+      state.lastChanged = "Guidance only: Curate opened on this screen. Other unreviewed rows stay put.";
+    }
+    function openRow(id) {
+      state.rowId = id;
+      if (state.outer === "build") state.lessonId = id;
+      if (state.outer === "accept") {
+        state.flow = null;
+        state.lastChanged = "Selected " + ROWS[id].title + " on Accept home.";
+        return;
+      }
+      state.sitting = true;
+      if (!state.reviewed[id]) openFlow("accept");
+      else if (state.outer === "build") openFlow("curate");
+      else {
+        state.flow = null;
+        state.lastChanged = "Opened the Curate sitting for " + ROWS[id].title + ".";
+      }
+    }
+    function act(ds) {
+      var name = ds.act;
+      if (name === "outer") hop(ds.job);
+      else if (name === "flow") openFlow(ds.flow);
+      else if (name === "close-flow") closeFlow();
+      else if (name === "phase") { state.phase = ds.phase; state.lastChanged = "Build phase: " + phaseLabel() + "."; }
+      else if (name === "draft") { state.draftMode = ds.mode; state.lastChanged = "Draft is in " + state.draftMode + "."; }
+      else if (name === "tab") {
+        state.curateTab = ds.tab;
+        state.sitting = false;
+        state.returnSnap = null;
+        if (ds.tab === "systems" || ds.tab === "catalog") {
+          state.flow = ds.tab;
+          state.lastChanged = "Curate · " + flowName() + ". Still Curate, not a new home job.";
+        } else {
+          state.flow = null;
+          state.lastChanged = "Curate tab: Techniques/Concepts.";
+        }
+      }
+      else if (name === "saved-sub") {
+        var msg = state.flow === "catalog" ? "Hop catalog saved." : state.flow === "systems" ? "System saved." : "Curated.";
+        if (state.returnSnap) {
+          closeFlow();
+          state.lastChanged = msg + " " + state.lastChanged;
+        } else {
+          state.curateTab = "queue";
+          state.flow = null;
+          state.sitting = false;
+          state.banner = msg + " Back on the queue.";
+          state.lastChanged = state.banner;
+        }
+      }
+      else if (name === "open-row") openRow(ds.row);
+      else if (name === "save") onSave();
+      else if (name === "save-accept") onSaveAccept();
+      else if (name === "dismiss-next") { state.next = null; state.lastChanged = "Dismissed the next step. Stayed here."; }
+      else if (name === "take-next") takeNext();
+      else if (name === "settings") { state.settings = true; state.menu = false; state.lastChanged = "Opened Settings from " + outerName() + "."; }
+      else if (name === "close-settings") { state.settings = false; state.lastChanged = "Closed Settings. Still on " + outerName() + "."; }
+      else if (name === "menu") state.menu = !state.menu;
+      else if (name === "scenario") applyScenario(ds.scenario, false);
+      else if (name === "writeback") state.writeBack = !state.writeBack;
+      else if (name === "back-queue") {
+        state.sitting = false;
+        state.banner = "Back on the Curate queue.";
+        state.lastChanged = "Returned to the same Curate queue.";
+      }
+      legalize();
+      render();
+    }
+
+    function chips() {
+      var inner = state.flow ? '<span class="chip inner">' + esc(flowName()) + '</span>' : '';
+      return '<p class="signals" data-outer="' + esc(state.outer) + '" data-flow="' + esc(state.flow || "") + '"><span class="chip">' + esc(outerName()) + '</span>' + inner + '</p>';
+    }
+    function nextHtml() {
+      if (!state.next) return "";
+      return '<div class="next"><p>Next step, guidance only. ' + esc(state.next.text) + '</p><button type="button" data-act="take-next">Curate this row</button><button type="button" data-act="dismiss-next">Not now</button></div>';
+    }
+    function closeBtn() {
+      if (!state.flow || !state.returnSnap) return "";
+      return '<button type="button" data-act="close-flow">Close</button>';
+    }
+    function returnLine() {
+      if (!state.flow || !state.returnSnap) return "";
+      return '<p class="helper">Returns to ' + esc(returnText()) + '.</p>';
+    }
+    function jobButtons() {
+      function one(id, label) {
+        var cur = state.outer === id ? ' aria-current="true"' : '';
+        return '<button type="button" data-act="outer" data-job="' + id + '"' + cur + '>' + label + '</button>';
+      }
+      return one("accept", "Accept") + one("curate", "Curate") + one("build", "Build a unit");
+    }
+    function settingsBtn() {
+      return '<button type="button" data-act="settings">Settings</button>';
+    }
+
+    function acceptEditor() {
+      var r = row();
+      var reviewed = !!state.reviewed[state.rowId];
+      var idLine = reviewed ? '<p>Unique identifier ' + esc(state.minted[state.rowId]) + '</p>' : '<p class="helper">No unique identifier until Save and Accept.</p>';
+      var star = r.star && !reviewed ? ' <span class="star">*</span>' : '';
+      return '<section class="sitting"><h2 class="kicker">Accept · ' + esc(r.title) + star + '</h2>' +
+        '<p class="helper">' + esc(r.kind) + ' · ' + esc(r.instructor) + ' · ' + esc(r.volume) + ' · ' + esc(r.chapter) + '</p>' +
+        idLine +
+        '<p><label>Ruleset <select aria-label="Ruleset"><option>' + esc(r.ruleset) + '</option><option>no-gi</option><option>both</option></select></label></p>' +
+        '<p><label>Start occupancy <select aria-label="Start occupancy"><option>bottom</option><option>top</option><option>neutral</option></select></label></p>' +
+        '<p class="helper">Hop fields use Hop catalog values. A starred corpus value stays one extra choice until Accept.</p>' +
+        '<p><button type="button" data-act="save">Save</button> <button type="button" data-act="save-accept">Save and Accept</button></p>' +
+        '<p><label><input type="checkbox" data-act="writeback"' + (state.writeBack ? ' checked' : '') + ' /> Write the correction back to the corpus</label></p>' +
+        '<p><button type="button">Play from the first showing</button></p></section>';
+    }
+    function curatePlacement() {
+      var r = row();
+      var suggestions = state.rowId === "elbow"
+        ? [["Triangle from closed guard", "31%"], ["Armbar from closed guard", "29%"], ["Kimura from closed guard", "28%"]]
+        : [["Butterfly sweep", "81%"], ["Hip bump sweep", "46%"], ["Elevator sweep", "33%"]];
+      var sug = suggestions.map(function (s) {
+        return '<button type="button" class="row">' + esc(s[0]) + ' <span class="helper">' + esc(s[1]) + '</span></button>';
+      }).join("");
+      return '<section class="sitting"><h2 class="kicker">Curate · ' + esc(r.title) + '</h2>' +
+        '<p>Named-move link. Top matches, then search.</p>' + sug +
+        '<p><input aria-label="Search named moves" placeholder="Search named moves" /></p>' +
+        '<p class="helper">One named-move link, one or more systems with no named move, or neither. Neither stays off lessons.</p>' +
+        '<p><button type="button" data-act="saved-sub">Save placement</button></p></section>';
+    }
+    function systemsEditor() {
+      return '<section class="sitting"><h2 class="kicker">Systems</h2>' +
+        '<p class="helper">A system needs a name and at least two named moves. An unreviewed member is Accepted, then Curated onto a named move, before it joins.</p>' +
+        '<p><label>Name <input aria-label="System name" value="Tight waist trilemma" /></label></p>' +
+        '<p>Members: Hip bump sweep, Old school sweep.</p>' +
+        '<p><button type="button" data-act="saved-sub">Save system</button></p></section>';
+    }
+    function catalogEditor() {
+      return '<section class="sitting"><h2 class="kicker">Hop catalog</h2>' +
+        '<p class="helper">Positions, types of move, submissions, and named moves. Occupancy and ruleset stay fixed lists. This is the named-move maintenance sub-job.</p>' +
+        '<p><label>Start occupancy <select aria-label="Catalog occupancy"><option>bottom</option><option>top</option><option>neutral</option></select></label></p>' +
+        '<p><label>Type of move <input aria-label="Type of move" value="sweep" /></label></p>' +
+        '<p><label>End <input aria-label="End position" value="closed guard" /></label></p>' +
+        '<p><label>Named move <input aria-label="Named move" value="Hip bump sweep" /></label></p>' +
+        '<p><button type="button" data-act="saved-sub">Save hop catalog</button></p></section>';
+    }
+    function queueRows() {
+      var ids = ["hip", "reshoot", "elbow"].filter(function (id) {
+        if (!state.query) return true;
+        return ROWS[id].title.toLowerCase().indexOf(state.query.toLowerCase()) !== -1;
+      });
+      if (!ids.length) return '<p class="helper">No sample row matches.</p>';
+      return ids.map(function (id) {
+        var r = ROWS[id];
+        var flag = state.reviewed[id] ? "Reviewed" : "Unreviewed";
+        var star = r.star && !state.reviewed[id] ? '<span class="star">*</span> ' : '';
+        var cur = state.rowId === id ? ' aria-current="true"' : '';
+        return '<button type="button" class="row" data-act="open-row" data-row="' + id + '"' + cur + '>' + star + esc(r.title) + ' <span class="helper">' + flag + '</span></button>';
+      }).join("");
+    }
+    function acceptHome() {
+      return '<div class="chassis"><section class="look"><h2 class="kicker">Look for</h2>' +
+        '<p><input id="q" aria-label="Look for" placeholder="Keyword, sentence, or hop" value="' + esc(state.query) + '" /></p>' +
+        '<p class="helper">Browse hops, a keyword, or a sentence. Volume is a filter. ' + countLabel() + ' still unreviewed.</p></section>' +
+        '<section class="queue"><h2 class="kicker">Matching</h2>' + queueRows() +
+        '<p class="helper">Showing a sample of the queue. Build a unit is available anyway.</p></section>' +
+        '<div>' + acceptEditor() + '</div></div>';
+    }
+    function curateHome() {
+      function tab(id, label) {
+        var on = state.curateTab === id ? ' aria-current="true"' : '';
+        return '<button type="button" data-act="tab" data-tab="' + id + '"' + on + '>' + label + '</button>';
+      }
+      var tabs = '<p class="signals">' + tab("queue", "Techniques/Concepts") + tab("systems", "Systems") + tab("catalog", "Hop catalog") + '</p>';
+      var body;
+      if (state.curateTab === "systems") body = systemsEditor();
+      else if (state.curateTab === "catalog") body = catalogEditor();
+      else if (state.curateTab === "queue" && state.sitting && state.reviewed[state.rowId] && !state.flow) body = curatePlacement() + '<p><button type="button" data-act="back-queue">Back to the queue</button></p>';
+      else if (state.curateTab === "queue") body = '<section class="queue"><h2 class="kicker">Techniques/Concepts</h2>' +
+        (state.banner ? '<p class="chip">' + esc(state.banner) + '</p>' : '') +
+        '<p><input aria-label="Find" placeholder="Find" value="' + esc(state.query) + '" /></p>' +
+        queueRows() +
+        '<p><button type="button">New coach-authored technique</button></p>' +
+        '<p class="helper">A coach-authored technique is created here, not on Accept. It has no unique identifier.</p></section>';
+      else body = "";
+      return tabs + body;
+    }
+    function buildHome() {
+      var phases = ["briefing", "finder", "design", "draft", "print"].map(function (id) {
+        var label = { briefing: "Briefing", finder: "Finder", design: "Design", draft: "Draft", print: "Print" }[id];
+        var cur = state.phase === id ? ' aria-current="true"' : '';
+        return '<button type="button" data-act="phase" data-phase="' + id + '"' + cur + '>' + label + '</button>';
+      }).join(" ");
+      var lessonBtns = '<p><button type="button" data-act="open-row" data-row="hip">Hip bump sweep · reviewed</button> <button type="button" data-act="open-row" data-row="reshoot">Reshoot the butterfly sweep · unreviewed</button></p>' +
+        '<p><button type="button" data-act="flow" data-flow="catalog">Hop catalog</button> <button type="button" data-act="flow" data-flow="systems">Systems</button></p>';
+      var body = "";
+      if (state.phase === "briefing") {
+        body = '<section class="card"><h2 class="kicker">Briefing · Tight waist · gi</h2>' +
+          '<p>Hip bump sweep · John Danaher · Half Guard Passing and Dynamic Pins · Hip bump. <a href="#play">Play</a></p>' +
+          '<p>Inside: toward the primary body connection. Outside: the opposite direction.</p>' +
+          '<p class="helper">Other ruleset: a no-gi path asks why the paths differ and carries a may-transfer caveat.</p></section>';
+      } else if (state.phase === "finder") {
+        body = '<section class="tree"><h2 class="kicker">Finder</h2><ul><li>Half guard<ul><li>Sweep<ul><li>Hip bump sweep</li><li>Old school sweep</li></ul></li></ul></li></ul>' +
+          '<p class="helper">Organize the catalog here. Uncategorized citations are not offered on a mark.</p></section>';
+      } else if (state.phase === "design") {
+        body = '<section><h2 class="kicker">Design · Tight waist</h2><div class="marks" aria-label="Design marks">' +
+          '<button type="button" class="mark">Half guard</button><span>to</span>' +
+          '<button type="button" class="mark">bottom</button><span>to</span>' +
+          '<button type="button" class="mark">sweep</button><span>to</span>' +
+          '<button type="button" class="mark">Hip bump sweep</button></div>' +
+          '<p class="helper">Marks stay put. A drag moves a mark directly. Nothing animates. Left-click a named move to choose citations. Right-click removes a mark.</p>' +
+          '<p class="helper">Reshoot the butterfly sweep is unreviewed, so it is not on the map yet.</p></section>';
+      } else if (state.phase === "draft") {
+        var mode = state.draftMode === "edit"
+          ? '<button type="button" data-act="draft" data-mode="read">Read</button> <button type="button" data-act="draft" data-mode="edit" aria-current="true">Edit</button>'
+          : '<button type="button" data-act="draft" data-mode="read" aria-current="true">Read</button> <button type="button" data-act="draft" data-mode="edit">Edit</button>';
+        body = '<section><h2 class="kicker">Draft · ' + esc(state.draftMode) + '</h2><p>' + mode + '</p><div class="draft">' +
+          '<div class="card"><h3 class="kicker">Prompt</h3><p>Tight waist, gi. Home transitions and the tight waist trilemma.</p></div>' +
+          '<div class="card"><h3 class="kicker">Canvas</h3><p>Half guard · bottom · sweep · Hip bump sweep</p></div>' +
+          '<div class="card"><h3 class="kicker">Draft</h3><article class="class-card"><p>Class 1</p>' +
+          '<p>Technique · Hip bump sweep · John Danaher · <a href="#play">Play</a></p>' +
+          '<p>Drill · Partner job: recover the butterfly hook.</p>' +
+          '<p>Keep the far elbow glued · John Danaher · HIP BUMP SWEEP · <a href="#play">Play</a></p></article></div></div></section>';
+      } else {
+        body = '<section class="pages"><div class="sheet-page"><p class="kicker">Landscape</p><p>Canvas. 0.5 in margins.</p></div>' +
+          '<div class="sheet-page"><p class="kicker">Portrait</p><p>Class 1 card. Split on Class.</p></div></section>';
+      }
+      return '<p class="signals">' + phases + '</p><p class="helper">Tight waist · gi · ' + countLabel() + ' still unreviewed elsewhere. This unit does not wait for them.</p>' + lessonBtns + body;
+    }
+    function stageInner() {
+      if (state.flow && state.returnSnap) {
+        if (state.flow === "accept") return acceptEditor();
+        if (state.flow === "curate") return curatePlacement();
+        if (state.flow === "systems") return systemsEditor();
+        if (state.flow === "catalog") return catalogEditor();
+      }
+      if (state.outer === "accept") return acceptHome();
+      if (state.outer === "curate") return curateHome();
+      return buildHome();
+    }
+    function backlog() {
+      return '<p class="helper">' + countLabel() + ' still unreviewed. Curate and Build a unit stay available.</p>';
+    }
+
+    function variantA() {
+      return '<div class="proposed rail-shell" data-variant="A"><nav class="rail" aria-label="Jobs">' +
+        jobButtons() + backlog() + '<div class="spacer"></div><div class="settings">' + settingsBtn() + '</div></nav>' +
+        '<div class="stage"><div class="signals-row">' + chips() + ' ' + closeBtn() + '</div>' + returnLine() +
+        '<div class="between">' + nextHtml() + '</div>' + stageInner() + '</div></div>';
+    }
+    function variantB() {
+      var split = state.returnSnap ? "sheet-wrap" : "sheet-wrap solo";
+      var context = state.returnSnap ? '<aside class="context"><h2 class="kicker">Still here</h2><p>' + esc(returnText()) + '</p>' + returnLine() + '</aside>' : '';
+      var sheet = state.returnSnap ? '<div class="sheet"><div>' + chips() + ' ' + closeBtn() + '</div>' + backlog() + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>' : '<div class="stage">' + chips() + backlog() + stageInner() + '<div class="foot">' + nextHtml() + '</div></div>';
+      return '<div class="proposed bar-shell" data-variant="B"><div class="bar" role="navigation" aria-label="Jobs"><div class="jobs">' + jobButtons() + '</div><div class="spacer"></div>' + settingsBtn() + '</div>' +
+        '<div class="' + split + '">' + context + sheet + '</div></div>';
+    }
+    function variantC() {
+      var pop = state.menu ? '<div class="jobs-pop" role="menu">' + jobButtons() + '<hr />' + settingsBtn() + '</div>' : '';
+      var flowBar = state.flow ? '<div class="flow-bar"><h2>' + esc(flowName()) + '</h2>' + chips() + closeBtn() + '</div>' : '';
+      var between = '<div class="between">' + nextHtml() + '</div>';
+      return '<div class="proposed stack-shell" data-variant="C"><div class="return-bar"><h1>' + esc(state.flow ? (returnText() || outerName()) : outerName()) + '</h1>' +
+        '<div class="jobs-menu"><button type="button" data-act="menu" aria-expanded="' + (state.menu ? "true" : "false") + '">Jobs</button>' + pop + '</div></div>' +
+        between + flowBar + '<div class="stack-body">' + (state.flow ? '' : chips()) + backlog() + stageInner() + '</div></div>';
+    }
+    function settingsDialog() {
+      if (!state.settings) return "";
+      return '<div class="dialog-back"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title"><h2 id="settings-title" class="kicker">Settings</h2>' +
+        '<p class="helper">A control from any job. Not a fourth job.</p>' +
+        '<label>Video root <input data-field="videoRoot" value="' + esc(state.videoRoot) + '" /></label>' +
+        '<label>Transcript folder <input data-field="transcriptFolder" value="' + esc(state.transcriptFolder) + '" /></label>' +
+        '<label>Extracted index <input data-field="indexPath" value="' + esc(state.indexPath) + '" /></label>' +
+        '<p><button type="button" data-act="close-settings">Close</button></p></div></div>';
+    }
+    function publicState() {
+      return {
+        variant: state.variant + " " + variantMeta().name,
+        outer: outerName(),
+        flow: state.flow ? flowName() : "(none)",
+        phase: phaseLabel(),
+        row: row().title,
+        lesson: lesson().title,
+        reviewed: state.reviewed[state.rowId] ? "yes" : "no",
+        unreviewed: countLabel(),
+        next: state.next ? "showing" : "hidden",
+        settings: state.settings ? "open" : "closed",
+        returnsTo: returnText() || "(not inside a flow)",
+        lastChanged: state.lastChanged
+      };
+    }
+    function render() {
+      writeUrl();
+      var html = state.variant === "B" ? variantB() : state.variant === "C" ? variantC() : variantA();
+      document.getElementById("app").innerHTML = html + settingsDialog();
+      document.getElementById("state-json").textContent = JSON.stringify(publicState(), null, 2);
+      document.getElementById("switch-label").textContent = state.variant + " (" + variantMeta().name + ")";
+      document.title = "PROTOTYPE — " + variantMeta().name;
+    }
+    function cycle(step) {
+      var ids = VARIANTS.map(function (v) { return v.id; });
+      var i = ids.indexOf(state.variant);
+      state.variant = ids[(i + step + ids.length) % ids.length];
+      state.lastChanged = "Switched to " + state.variant + " (" + variantMeta().name + ").";
+      render();
+    }
+    document.body.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-act]");
+      if (!b) return;
+      if (b.dataset.act === "writeback") return;
+      act(b.dataset);
+    });
+    document.body.addEventListener("change", function (e) {
+      var t = e.target;
+      if (t.dataset && t.dataset.act === "writeback") act({ act: "writeback" });
+      if (t.dataset && t.dataset.field) {
+        state[t.dataset.field] = t.value;
+        state.lastChanged = "Edited Settings.";
+        document.getElementById("state-json").textContent = JSON.stringify(publicState(), null, 2);
+      }
+    });
+    document.body.addEventListener("input", function (e) {
+      if (e.target.id === "q") {
+        state.query = e.target.value;
+        state.lastChanged = state.query ? "Look for: " + state.query : "Cleared Look for.";
+        render();
+        var again = document.getElementById("q");
+        if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+      }
+    });
+    document.getElementById("prev").addEventListener("click", function () { cycle(-1); });
+    document.getElementById("next").addEventListener("click", function () { cycle(1); });
+    document.addEventListener("keydown", function (e) {
+      var tag = (e.target.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable) return;
+      if (e.key === "ArrowLeft") { cycle(-1); e.preventDefault(); }
+      if (e.key === "ArrowRight") { cycle(1); e.preventDefault(); }
+      if (e.key === "Escape") {
+        if (state.settings) act({ act: "close-settings" });
+        else if (state.menu) { state.menu = false; render(); }
+        else if (state.flow) act({ act: "close-flow" });
+      }
+    });
+    var pendingReplay = [];
+    function readReplay() {
+      var q = new URLSearchParams(location.search);
+      if (!q.get("replay")) return;
+      pendingReplay = q.get("replay").split(",");
+    }
+    readUrl();
+    readReplay();
+    if (!state.lastChanged) state.lastChanged = "Opened " + outerName() + ".";
+    render();
+    pendingReplay.forEach(function (step) {
+      if (step === "save") act({ act: "save" });
+      else if (step === "save-accept") act({ act: "save-accept" });
+      else if (step === "take-next") act({ act: "take-next" });
+      else if (step === "close-flow") act({ act: "close-flow" });
+      else if (step === "dismiss-next") act({ act: "dismiss-next" });
+      else if (step === "hop-build") act({ act: "outer", job: "build" });
+      else if (step === "hop-accept") act({ act: "outer", job: "accept" });
+      else if (step === "open-reshoot") act({ act: "open-row", row: "reshoot" });
+    });
+  </script>
+</body>
+</html>
