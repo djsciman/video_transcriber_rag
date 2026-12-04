@@ -53,11 +53,15 @@ One independently taught movement taken from a chapter in the corpus. It is unve
 _Avoid_: extracted technique, technique, approved technique, curated technique, citation, named move, concept
 
 **Accept**:
-The coach's stamp that marks an unreviewed technique in the extracted index as reviewed. The same row becomes an approved technique. The stamp strips a trailing `*` from every hop field and from the named move; the value stays. The coach may reword or correct steps, occupancy, and other details on the edit page before that stamp. The coach does not have to delete stars by hand.
+The coach's stamp that marks an unreviewed technique or concept as reviewed and mints a unique identifier on that row. A technique becomes an approved technique and drops a trailing `*` from hops and the named move; a concept keeps empty hops. A row that already has an identifier is not minted again.
 _Avoid_: approve, curate
 
+**Unique identifier**:
+An opaque 128-bit identity minted on Accept for a technique or a concept, written as 8-4-4-4-12 lowercase hex. It does not change, and the coach does not type it. Techniques and concepts on one extracted index share one namespace. A coach-authored curated technique has none.
+_Avoid_: uuid, primary key, surrogate key
+
 **Extracted index**:
-The coach-queryable store on the coach's machine. It holds unreviewed techniques, approved techniques, and concepts. A raw technique enters as unreviewed when prepare writes it. A concept string enters as a concept row when prepare writes it. Later prepare rewrites update unreviewed techniques and concepts for that chapter; they leave reviewed techniques. Each row holds the keys to that chapter in the corpus so the application can read that chapter's cleaned speech there; the speech is not stored on the row. The advisor reads this store with the curated store.
+The coach-queryable store on the coach's machine. It holds unreviewed techniques, approved techniques, and concepts. A raw technique enters as unreviewed when prepare writes it. A concept string enters as a concept row when prepare writes it. Later prepare rewrites update unreviewed techniques and concepts for that chapter; they leave reviewed techniques and reviewed concepts. Each row holds the keys to that chapter in the corpus so the application can read that chapter's cleaned speech there; the speech is not stored on the row. The advisor reads this store with the curated store.
 _Avoid_: extract index, database, corpus, curated store
 
 **Approved technique**:
@@ -65,7 +69,7 @@ One technique the coach has accepted. It lives in the extracted index with statu
 _Avoid_: extracted technique, technique, raw technique, curated technique, named move, concept
 
 **Concept**:
-An independent coaching point from one chapter. One string in that chapter's concepts list is one extracted-index row, tagged concepts. It has no unreviewed or reviewed stamp and no hop fields. The coach finds it by keyword and by sentence find, and can limit a find to concepts or to techniques. Rows that share instructional, volume, and chapter are siblings.
+An independent coaching point from one chapter. One string in that chapter's concepts list is one extracted-index row, unreviewed and without hops until Accept marks it reviewed and mints a unique identifier. The coach finds it by that string, and an edit shows through every curated technique that points at it.
 _Avoid_: raw technique, approved technique, technique, extracted technique, cleaned statement, main ideas
 
 **Teaching body**:
@@ -73,15 +77,15 @@ Occupancy, type of move, steps, hops, times, and citation fields. It lives on a 
 _Avoid_: decorator, coach notes, lesson, concept
 
 **Curate**:
-The coach's stamp that writes a curated technique pointing at an approved technique. It stores only decorators. It does not copy the teaching body already in the extracted index. Placing an approved technique on a lesson curates it.
+The coach's stamp that writes a curated technique: a pointer plus decorators for an approved technique or an accepted concept, or the teaching body itself for a coach-authored technique. Placing that teaching on a lesson curates it.
 _Avoid_: accept, import, duplicate
 
 **Curated store**:
-The records kept on the coach's machine for advising and hand-build: curated techniques, enrichment, topics, units, advising records, and systems. An index-originated curated technique points at an approved technique instead of copying it.
+The records kept on the coach's machine for advising and hand-build: curated techniques, enrichment, topics, units, advising records, and systems. An index-originated curated technique points at an approved technique or an accepted concept instead of copying it.
 _Avoid_: database, knowledge graph, vector store, extracted index, corpus
 
 **Curated technique**:
-The coach's use of a teaching in the curated store. Index-originated: a pointer to one approved technique plus decorators; many curated techniques may point at one approved technique; removing this record leaves the approved technique. Coach-authored: the teaching body on itself, with no pointer and no citation. It belongs to a named move when linked, may belong to systems, and with no named-move link stays under uncategorized.
+The coach's use of one teaching in the curated store. An index-originated record points at one approved technique or one accepted concept and stores only decorators. A coach-authored record holds the teaching body and has no unique identifier. Either record has one named-move link, catalog systems and no named move, or no catalog home. No catalog home is uncategorized and stays off lessons.
 _Avoid_: extracted technique, technique, raw technique, approved technique
 
 **Coach notes**:
@@ -89,7 +93,7 @@ The coach's own words on a curated technique.
 _Avoid_: cleaned statement, citation, steps, teaching body
 
 **Decorator**:
-Extra fields on a curated technique besides a pointer to an approved technique: named-move link, system membership, coach notes, other-ruleset mark, and caveat.
+Extra fields on a curated technique besides a pointer to an approved technique or an accepted concept: named-move link, system membership, coach notes, other-ruleset mark, and caveat.
 _Avoid_: teaching body, citation, steps
 
 **Advisor**:
