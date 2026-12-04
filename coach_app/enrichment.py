@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 FAMILY_SIDES = {
@@ -96,6 +97,103 @@ def end_occupancy(
     if move_type == "transition":
         return start_side
     return start_side
+
+
+_NAME_STOP = {"the", "a", "an", "of", "to", "from", "and", "on", "in"}
+NAMED_MOVE_SCORE_FLOOR = 0.28
+
+
+def _norm_name(value) -> str:
+    text = str(value or "").rstrip("*").casefold()
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+def _name_tokens(value) -> tuple[str, ...]:
+    return tuple(
+        token
+        for token in _norm_name(value).split(" ")
+        if len(token) > 1 and token not in _NAME_STOP
+    )
+
+
+def _levenshtein(left: str, right: str) -> int:
+    if left == right:
+        return 0
+    if not left:
+        return len(right)
+    if not right:
+        return len(left)
+    previous = list(range(len(right) + 1))
+    for index, left_char in enumerate(left, start=1):
+        current = [index]
+        for right_index, right_char in enumerate(right, start=1):
+            cost = 0 if left_char == right_char else 1
+            current.append(
+                min(
+                    previous[right_index] + 1,
+                    current[-1] + 1,
+                    previous[right_index - 1] + cost,
+                )
+            )
+        previous = current
+    return previous[-1]
+
+
+def named_move_score(query: str, name: str) -> float:
+    """Score a catalog name against the technique's own name. 1 is the same name."""
+    normalized_query = _norm_name(query)
+    normalized_name = _norm_name(name)
+    if not normalized_query or not normalized_name:
+        return 0.0
+    if normalized_query == normalized_name:
+        return 1.0
+    contains = (
+        normalized_name in normalized_query or normalized_query in normalized_name
+    )
+    query_tokens = _name_tokens(query)
+    name_tokens = _name_tokens(name)
+    overlap = sum(1 for token in query_tokens if token in name_tokens)
+    union = len(set(query_tokens) | set(name_tokens))
+    jaccard = overlap / union if union else 0.0
+    cover = overlap / len(query_tokens) if query_tokens else 0.0
+    distance = _levenshtein(normalized_query, normalized_name)
+    longest = max(len(normalized_query), len(normalized_name))
+    similarity = 1 - distance / longest
+    best = max(similarity, jaccard, cover * 0.92, 0.84 if contains else 0.0)
+    if len(query_tokens) == 1 and query_tokens[0] in name_tokens:
+        best = max(best, 0.8)
+    for token in name_tokens:
+        if token in query_tokens and len(token) >= 4:
+            best = max(best, 0.62)
+    if name_tokens and name_tokens[0] in query_tokens:
+        best = max(best, 0.74)
+    return best
+
+
+def suggest_named_moves(
+    query: str,
+    named_moves,
+    *,
+    start_occupancy: str = "",
+    start_position: str = "",
+    move_type: str = "",
+    limit: int = 3,
+    floor: float = NAMED_MOVE_SCORE_FLOOR,
+):
+    """Top catalog matches at the score floor. The rest of the catalog stays closed."""
+    scored = []
+    for node in named_moves:
+        score = named_move_score(query, getattr(node, "name", ""))
+        if start_occupancy and getattr(node, "start_occupancy", "") == start_occupancy:
+            score = min(1.0, score + 0.04)
+        if start_position and getattr(node, "start_id", "") == start_position:
+            score = min(1.0, score + 0.06)
+        if move_type and getattr(node, "type_of_move", "") == move_type:
+            score = min(1.0, score + 0.06)
+        if score >= floor:
+            scored.append((score, node))
+    scored.sort(key=lambda item: (-item[0], str(getattr(item[1], "name", "")).casefold()))
+    return tuple(scored[:limit])
 
 
 def occupancy_for(

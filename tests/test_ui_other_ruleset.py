@@ -90,7 +90,7 @@ def _post(url: str, fields: dict[str, str]) -> str:
 
 
 def _curate_url(app: CoachApp) -> str:
-    return app.url.rstrip("/") + "/curate"
+    return app.url.rstrip("/") + "/curate/volume"
 
 
 def _knee_cut_volume() -> dict:
