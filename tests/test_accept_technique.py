@@ -46,6 +46,7 @@ def test_look_for_words_shows_the_matching_technique_and_concept(tmp_path):
     _seed_index(tmp_path)
     with CoachApp(tmp_path) as app:
         home = _Page(_get(app.url.rstrip("/") + "/accept"))
+        assert "not the video root or transcript folder" in home.text.lower()
         form = next(item for item in home.forms if "words" in item["inputs"])
         assert form["method"] == "get"
         assert form["action"] == "/accept"

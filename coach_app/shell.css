@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --ground: #16181d;
   --bg: #16181d;
   --surface: #22252c;
@@ -289,6 +290,23 @@ textarea {
   border-bottom: 2px solid var(--accent);
 }
 .job-bar .settings-button { margin-left: auto; align-self: center; }
+#settings-panel {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1rem 1.15rem;
+  width: min(28rem, 92vw);
+}
+#settings-panel h2 {
+  margin: 0 0 0.4rem;
+  color: var(--ink);
+}
+#settings-panel input[type="text"] {
+  background: var(--ground);
+  color: var(--ink);
+  width: 100%;
+}
 nav {
   display: flex;
   flex-wrap: wrap;

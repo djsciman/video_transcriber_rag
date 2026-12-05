@@ -451,10 +451,16 @@ def _queue(words: str, rows, fields, *, find: str = "", kind: str = "both", inde
     total = len(visible)
     capped = total > 40
     shown = visible[:40]
-    if not words and not hop_filters:
-        empty = "Look for words to see matching techniques and concepts."
+    index_note = _index_note()
+    if index is None:
+        empty = index_note
+    elif not words and not hop_filters:
+        empty = (
+            "Look for words to see matching techniques and concepts. "
+            + index_note
+        )
     elif not shown:
-        empty = "No matching techniques or concepts."
+        empty = "No matching techniques or concepts. " + index_note
     else:
         empty = ""
     payload = []
@@ -668,6 +674,24 @@ _opener_id = opener_id
 
 def _start_text(start: float) -> str:
     return format(float(start), ".10g")
+
+
+def _index_note() -> str:
+    path = extracted_index_path()
+    if path is None:
+        return (
+            "Look for searches the extracted index in Settings, "
+            "not the video root or transcript folder."
+        )
+    if not path.is_file():
+        return (
+            f"No extracted index at {path}. "
+            "Look for searches that file, not the video root or transcript folder."
+        )
+    return (
+        f"Look for searches {path}, "
+        "not the video root or transcript folder."
+    )
 
 
 def _open_index(embedder=None, chat=None):

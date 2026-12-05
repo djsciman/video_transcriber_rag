@@ -245,6 +245,10 @@ def test_job_bar_has_three_tabs_and_settings_is_not_a_tab(tmp_path):
         page = _Page(markup)
         form = next(item for item in page.forms if "video_root" in item["inputs"])
         assert "extracted_index" in form["inputs"]
+        panel = markup.split('id="settings-panel"', 1)[0]
+        assert "#settings-panel" in markup
+        assert "background: var(--surface)" in markup
+        assert panel.index(":root") < markup.index("#settings-panel {")
 
 
 def test_server_factory_is_flask_with_debug_and_reloader_off(tmp_path):
