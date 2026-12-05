@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from coach_app.placement import citations_for_design_mark
+from coach_app.placement import citations_for_design_mark, citations_for_system_mark
 from coach_app.store import system_members
 
 ADD_WALK = ("family", "position", "occupancy", "type", "end", "named move")
@@ -367,21 +367,22 @@ def delete_mark(session: DesignSession, mark_id) -> DesignSession:
     selected = "" if session.selected_id == mark.id else session.selected_id
     if mark.kind == "named move":
         remaining = _drop_systems_missing_members(remaining)
-        chosen = tuple(
-            pair for pair in session.chosen_citations if pair[0] != mark.target
-        )
-        return replace(
-            session, marks=remaining, selected_id=selected, chosen_citations=chosen
-        )
-    return replace(session, marks=remaining, selected_id=selected)
+    chosen = tuple(pair for pair in session.chosen_citations if pair[0] != mark.target)
+    return replace(
+        session, marks=remaining, selected_id=selected, chosen_citations=chosen
+    )
 
 
 def citations_on_mark(store, session: DesignSession, mark_id=None):
     target = mark_id if mark_id is not None else session.selected_id
     mark = _mark(session, target)
-    if mark is None or mark.kind != "named move":
+    if mark is None:
         return ()
-    return citations_for_design_mark(store, mark.target)
+    if mark.kind == "named move":
+        return citations_for_design_mark(store, mark.target)
+    if mark.kind == "system":
+        return citations_for_system_mark(store, mark.target)
+    return ()
 
 
 def choose_citation(store, session: DesignSession, mark_id, citation_id) -> DesignSession:

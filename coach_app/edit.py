@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from coach_app.build import DRAFT_COLUMNS, PackedClass
+from coach_app.citations import concept_lines, is_concept_pick
+from coach_app.placement import without_concept_picks
 from coach_app.store import Class, CustomLesson, Lesson
 
 
@@ -51,12 +53,19 @@ def class_cards(store, sheet: Sheet) -> tuple[tuple[LessonCard, ...], ...]:
         lessons = packed.lessons
         for index, lesson in enumerate(lessons):
             start, end = _block(lessons, index)
+            glued_drill = (
+                lesson.kind == "drill"
+                and start != end
+                and lessons[start].kind == "technique"
+            )
             cards.append(
                 LessonCard(
                     lesson=lesson,
                     kind=lesson.kind,
                     target=_target_name(store, lesson.target),
-                    what_to_run=_what_to_run(store, lesson),
+                    what_to_run=lesson_lines(
+                        store, lesson, include_concepts=not glued_drill
+                    ),
                     glued=start != end,
                 )
             )
@@ -188,7 +197,7 @@ def _put_placed_lessons(store, lesson: Lesson, class_id: str) -> list[Lesson]:
                 Lesson(
                     kind="drill",
                     target=lesson.target,
-                    citations=lesson.citations,
+                    citations=without_concept_picks(store, lesson.citations),
                     class_id=class_id,
                 )
             )
@@ -252,21 +261,39 @@ def _sheet_from_bags(sheet: Sheet, records, bags) -> Sheet:
     return replace(sheet, classes=packed)
 
 
-def _what_to_run(store, lesson: Lesson) -> tuple[str, ...]:
+def lesson_lines(store, lesson: Lesson, *, include_concepts: bool = True) -> tuple[str, ...]:
+    """What the card prints for one lesson, in the order the coach chose."""
     if lesson.kind == "technique":
-        bullets = []
+        bullets: list[str] = []
         for citation_id in lesson.citations:
             citation = store.citation(citation_id)
-            if citation is not None:
+            if citation is None:
+                continue
+            if is_concept_pick(citation):
+                bullets.extend(concept_lines(citation))
+            else:
                 bullets.extend(citation.step_bullets)
         return tuple(bullets)
     if lesson.kind == "drill":
-        return (lesson.partner_job,) if lesson.partner_job else ()
-    if lesson.kind == "sparring":
-        return (lesson.scenario,) if lesson.scenario else ()
-    if lesson.kind == "game":
-        return (lesson.condition,) if lesson.condition else ()
-    return ()
+        head = (lesson.partner_job,) if lesson.partner_job else ()
+    elif lesson.kind == "sparring":
+        head = (lesson.scenario,) if lesson.scenario else ()
+    elif lesson.kind == "game":
+        head = (lesson.condition,) if lesson.condition else ()
+    else:
+        return ()
+    if not include_concepts:
+        return head
+    extra: list[str] = []
+    for citation_id in lesson.citations:
+        citation = store.citation(citation_id)
+        if citation is not None and is_concept_pick(citation):
+            extra.extend(concept_lines(citation))
+    return head + tuple(extra)
+
+
+def _what_to_run(store, lesson: Lesson) -> tuple[str, ...]:
+    return lesson_lines(store, lesson)
 
 
 def _target_name(store, target_id: str) -> str:

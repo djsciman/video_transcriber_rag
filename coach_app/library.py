@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from coach_app.placement import without_concept_picks
 from coach_app.store import CustomLesson, Lesson, PackedClass, UnitHistory, system_members
 
 
@@ -225,7 +226,11 @@ def _apply_glued(store, before, after, lesson: Lesson, glued: Lesson | None):
             if item.target != lesson.target:
                 continue
             updated = store.put_lesson(
-                replace(item, partner_job=job, citations=lesson.citations)
+                replace(
+                    item,
+                    partner_job=job,
+                    citations=without_concept_picks(store, lesson.citations),
+                )
             )
             return _with_lesson(after, updated)
     return after

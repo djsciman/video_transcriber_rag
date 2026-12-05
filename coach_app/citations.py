@@ -35,6 +35,49 @@ def apply_statement_edits(statement: dict, *, movement=None, step_bullets=None) 
     return draft
 
 
+def is_concept_pick(citation) -> bool:
+    """True when this curated technique points at an accepted concept."""
+    row = _index_row(getattr(citation, "unique_identifier", ""))
+    return row is not None and row.kind == "concept"
+
+
+def concept_lines(citation) -> tuple[str, ...]:
+    """Concept string, instructor, volume, chapter, and the chapter playback handle."""
+    row = _index_row(getattr(citation, "unique_identifier", ""))
+    if row is None or row.kind != "concept":
+        return ()
+    lines: list[str] = []
+    if row.concept:
+        lines.append(row.concept)
+    if row.instructor:
+        lines.append(row.instructor)
+    if row.video_file:
+        lines.append(row.video_file)
+    if row.chapter_title:
+        lines.append(row.chapter_title)
+    if row.video_file:
+        lines.append(playback_handle(row.video_file, row.chapter_start))
+    return tuple(lines)
+
+
+def _index_row(unique_identifier: str):
+    ident = unique_identifier.strip() if isinstance(unique_identifier, str) else ""
+    if not ident:
+        return None
+    from coach_app.settings import extracted_index_path
+
+    path = extracted_index_path()
+    if path is None or not path.is_file():
+        return None
+    from coach_app.extracted_index import ExtractedIndex
+
+    index = ExtractedIndex.open(path)
+    try:
+        return index.by_unique_identifier(ident)
+    finally:
+        index.close()
+
+
 def resolve_video_playback(
     *,
     video_root,
