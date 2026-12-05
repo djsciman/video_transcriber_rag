@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 
-from coach_app.app import Screen, add_screen, render_shell
+from coach_app.app import render_shell
 from coach_app.library import search_library
 from coach_app.placement import put_catalog_system
 from coach_app.store import CuratedStore, EnrichmentNode
@@ -54,7 +54,7 @@ _STYLE = """
 
 
 class _Target:
-    def __init__(self, action: str = "/finder", hidden: dict[str, str] | None = None) -> None:
+    def __init__(self, action: str = "/build", hidden: dict[str, str] | None = None) -> None:
         self.action = action
         self.hidden = hidden or {}
 
@@ -63,7 +63,10 @@ def catalog_browser(app, hidden: dict[str, str] | None = None) -> str:
     """Hierarchy browse, dimensional search, and catalog edits."""
     store = app.store
     walk = app.finder_walk
-    target = _Target(hidden=hidden)
+    fields = {"phase": "finder"}
+    if hidden:
+        fields.update(hidden)
+    target = _Target(action="/build", hidden=fields)
     starts = store.browse_hierarchy()
     types = store.browse_hierarchy(walk["start"]) if walk["start"] else ()
     ends = (
@@ -147,7 +150,7 @@ def _return_path(fields: dict[str, list[str]]) -> str:
         and "://" not in target
     ):
         return target
-    return "/finder"
+    return "/build?phase=finder"
 
 
 def _add_node(store: CuratedStore, fields: dict[str, list[str]]) -> None:
@@ -630,4 +633,3 @@ def _field(fields: dict[str, list[str]], name: str, default: str = "") -> str:
     return (values[0] if values else default).strip()
 
 
-add_screen(Screen("finder", "/finder", "Finder", get=get_finder, post=post_finder))

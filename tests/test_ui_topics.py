@@ -123,13 +123,13 @@ def _editable_named(page: _Page, name: str) -> list[dict[str, str]]:
 
 def test_submit_name_and_ruleset_lists_the_topic_on_home(tmp_path):
     with CoachApp(tmp_path) as app:
-        home = _Page(_get(app.url))
+        home = _Page(_get(app.url.rstrip("/") + "/build"))
         form = _open_form(home)
         markup = _post(
             urljoin(app.url, form["action"]),
             {"name": "Knee cut", "ruleset": "gi"},
         )
-        listed = _Page(_get(app.url))
+        listed = _Page(_get(app.url.rstrip("/") + "/build"))
 
     assert "Knee cut" in _Page(markup).text
     assert any("Knee cut" in label and "gi" in label for _, label in listed.links)
@@ -143,11 +143,11 @@ def test_submit_name_and_ruleset_lists_the_topic_on_home(tmp_path):
 
 def test_blank_submit_opens_nothing_and_trailing_spaces_strip(tmp_path):
     with CoachApp(tmp_path) as app:
-        form = _open_form(_Page(_get(app.url)))
+        form = _open_form(_Page(_get(app.url.rstrip("/") + "/build")))
         action = urljoin(app.url, form["action"])
         blank = _Page(_post(action, {"name": "   ", "ruleset": "gi"}))
         _post(action, {"name": "Knee cut  ", "ruleset": "no-gi"})
-        home = _Page(_get(app.url))
+        home = _Page(_get(app.url.rstrip("/") + "/build"))
 
     assert "No topics yet." in blank.text
     assert any("Knee cut" in label and "no-gi" in label for _, label in home.links)
@@ -161,13 +161,13 @@ def test_blank_submit_opens_nothing_and_trailing_spaces_strip(tmp_path):
 
 def test_same_pair_reopens_the_kept_topic_and_its_unit(tmp_path):
     with CoachApp(tmp_path) as app:
-        form = _open_form(_Page(_get(app.url)))
+        form = _open_form(_Page(_get(app.url.rstrip("/") + "/build")))
         action = urljoin(app.url, form["action"])
         _post(action, {"name": "Knee cut  ", "ruleset": "gi"})
         first = CuratedStore.open(tmp_path)
         first_unit = _topic_units(first, "Knee cut", "gi")[0]
         _post(action, {"name": "Knee cut", "ruleset": "gi"})
-        home = _Page(_get(app.url))
+        home = _Page(_get(app.url.rstrip("/") + "/build"))
 
     labels = [label for _, label in home.links if "Knee cut" in label]
     assert len(labels) == 1
@@ -180,11 +180,11 @@ def test_same_pair_reopens_the_kept_topic_and_its_unit(tmp_path):
 
 def test_hyphen_and_space_are_distinct_topics(tmp_path):
     with CoachApp(tmp_path) as app:
-        form = _open_form(_Page(_get(app.url)))
+        form = _open_form(_Page(_get(app.url.rstrip("/") + "/build")))
         action = urljoin(app.url, form["action"])
         _post(action, {"name": "Knee cut", "ruleset": "gi"})
         _post(action, {"name": "Knee-cut", "ruleset": "gi"})
-        home = _Page(_get(app.url))
+        home = _Page(_get(app.url.rstrip("/") + "/build"))
 
     labels = [label for _, label in home.links if "Knee" in label]
     assert any("Knee cut" in label and "Knee-cut" not in label for label in labels)
@@ -198,9 +198,9 @@ def test_hyphen_and_space_are_distinct_topics(tmp_path):
 
 def test_name_and_ruleset_are_fixed_on_the_open_topic(tmp_path):
     with CoachApp(tmp_path) as app:
-        form = _open_form(_Page(_get(app.url)))
+        form = _open_form(_Page(_get(app.url.rstrip("/") + "/build")))
         _post(urljoin(app.url, form["action"]), {"name": "Knee cut", "ruleset": "gi"})
-        home = _Page(_get(app.url))
+        home = _Page(_get(app.url.rstrip("/") + "/build"))
         href = next(h for h, label in home.links if "Knee cut" in label and "gi" in label)
         page = _Page(_get(urljoin(app.url, href)))
 
@@ -247,7 +247,7 @@ def test_remove_clears_belonging_records_and_the_pair_can_open_again(tmp_path):
     keep_unit = seeded.put_unit(Unit(topic_name="Knee cut", topic_ruleset="no-gi"))
 
     with CoachApp(tmp_path) as app:
-        home = _Page(_get(app.url))
+        home = _Page(_get(app.url.rstrip("/") + "/build"))
         href = next(
             h
             for h, label in home.links
@@ -261,7 +261,7 @@ def test_remove_clears_belonging_records_and_the_pair_can_open_again(tmp_path):
             if field["name"]
         }
         _post(urljoin(app.url, form["action"]), fields)
-        after = _Page(_get(app.url))
+        after = _Page(_get(app.url.rstrip("/") + "/build"))
         open_form = _open_form(after)
         _post(
             urljoin(app.url, open_form["action"]),

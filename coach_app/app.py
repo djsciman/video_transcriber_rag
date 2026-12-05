@@ -10,8 +10,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlencode
-
 from flask import Flask, redirect, request
 from werkzeug.serving import make_server
 
@@ -70,14 +68,6 @@ def render_shell(*, title: str, current: str, body: str) -> str:
             f'<a role="tab" href="{html.escape(path, quote=True)}"{current_attr}>'
             f"{html.escape(label)}</a>"
         )
-    links = []
-    for screen in nav_items():
-        current_attr = ' aria-current="page"' if screen.name == current else ""
-        links.append(
-            f'<a href="{html.escape(screen.path, quote=True)}"{current_attr}>'
-            f"{html.escape(screen.label)}</a>"
-        )
-    nav = "\n".join(links)
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
@@ -98,40 +88,12 @@ def render_shell(*, title: str, current: str, body: str) -> str:
         '<button type="button" class="settings-button" popovertarget="settings-panel">Settings</button>\n'
         "</div>\n"
         "</header>\n"
-        f'<nav aria-label="Screens">{nav}</nav>\n'
         f"<main>{body}</main>\n"
         f"{_settings_panel()}\n"
         "</div>\n"
         "</body>\n"
         "</html>\n"
     )
-
-
-def render_home(store: CuratedStore) -> str:
-    topics = store.topics()
-    if topics:
-        items = "".join(
-            _topic_link(topic.name, topic.ruleset) for topic in topics
-        )
-        topics_body = f"<ul>{items}</ul>"
-    else:
-        topics_body = '<p class="empty">No topics yet.</p>'
-    body = (
-        '<section class="panel" id="topics">\n'
-        "<h2>Topics</h2>\n"
-        f"{topics_body}\n"
-        '<form method="post" action="/topics">\n'
-        '<label for="topic_name">Topic name</label>\n'
-        '<input id="topic_name" name="name" type="text">\n'
-        '<div class="choices">\n'
-        '<label><input type="radio" name="ruleset" value="gi"> gi</label>\n'
-        '<label><input type="radio" name="ruleset" value="no-gi"> no-gi</label>\n'
-        "</div>\n"
-        '<button type="submit">Open</button>\n'
-        "</form>\n"
-        "</section>\n"
-    )
-    return render_shell(title="Coach advising", current="home", body=body)
 
 
 def render_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
@@ -190,12 +152,6 @@ def _optional(value: str) -> str | None:
     return stripped or None
 
 
-def _topic_link(name: str, ruleset: str) -> str:
-    href = "/topics?" + urlencode({"name": name, "ruleset": ruleset})
-    label = f"{html.escape(name)} ({html.escape(ruleset)})"
-    return f'<li><a href="{html.escape(href, quote=True)}">{label}</a></li>'
-
-
 def _invoke(fn, app: "CoachApp", fields: dict[str, list[str]]):
     args = []
     for name in inspect.signature(fn).parameters:
@@ -219,7 +175,7 @@ def _call_get(screen: Screen, app: "CoachApp", fields: dict[str, list[str]]) -> 
     return _invoke(get, app, fields)
 
 
-add_screen(Screen("home", "/", "Home", get=render_home))
+add_screen(Screen("entry", "/", "", get=render_accept, post=post_accept))
 add_screen(Screen("accept", "/accept", "", get=render_accept, post=post_accept))
 add_screen(Screen("settings", "/settings", "", post=save_settings))
 import coach_app.ui_topics

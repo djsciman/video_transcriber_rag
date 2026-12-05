@@ -33,8 +33,8 @@ def test_http_packs_a_draft_and_edits_one_lesson_through_the_store(tmp_path):
         assert phases.current == "Draft"
         assert "Custom" not in phases.labels
         assert "History" not in phases.labels
-        assert any(href.startswith("/custom") for href, _label in draft.links)
-        assert any(href.startswith("/history") for href, _label in draft.links)
+        assert any("view=custom" in href and label == "Custom" for href, label in draft.links)
+        assert any("view=history" in href for href, label in draft.links if "history" in label.casefold())
         modes = _Tablist(draft.markup, "Draft modes")
         assert modes.labels == ["Read", "Edit"]
         assert all(tab["tag"] == "a" and tab["href"] for tab in modes.tabs)

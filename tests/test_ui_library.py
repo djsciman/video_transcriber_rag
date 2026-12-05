@@ -25,11 +25,11 @@ from tests.test_ui_sheet import _Page, _form, _get, _pack, _post, _sheet
 
 
 def _custom(app: CoachApp) -> str:
-    return app.url.rstrip("/") + "/custom"
+    return app.url.rstrip("/") + "/build?view=custom"
 
 
 def _history(app: CoachApp) -> str:
-    return app.url.rstrip("/") + "/history"
+    return app.url.rstrip("/") + "/build?view=history"
 
 
 def test_custom_and_history_are_on_the_nav_without_prototype_chrome(tmp_path):
@@ -38,8 +38,8 @@ def test_custom_and_history_are_on_the_nav_without_prototype_chrome(tmp_path):
         custom = _Page(_get(_custom(app)))
         history = _Page(_get(_history(app)))
 
-    assert any(href == "/custom" and label == "Custom" for href, label in home.links)
-    assert any(href == "/history" and label == "History" for href, label in home.links)
+    assert all(href.split("?", 1)[0] not in {"/custom", "/history"} for href, _label in home.links)
+    assert "Custom" not in [label for href, label in home.links if href in {"/accept", "/curate", "/build"}]
     assert "Custom" in custom.text
     assert "History" in history.text
     for page in (home, custom, history):

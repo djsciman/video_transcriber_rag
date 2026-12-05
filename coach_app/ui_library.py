@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 from urllib.parse import urlencode
 
-from coach_app.app import Screen, add_screen, render_shell
+from coach_app.app import render_shell
 from coach_app.build import DRAFT_COLUMNS
 from coach_app.library import (
     browse_library,
@@ -69,19 +69,25 @@ tr.game { background: linear-gradient(90deg, #ede9fe, #fff 42%); }
 """
 
 
-def get_custom(app, fields: dict[str, list[str]] | None = None) -> str:
+def custom_body(app) -> str:
     store = app.store
-    walk = app.library_walk
-    search = app.library_search
-    body = (
+    return (
         _STYLE
         + _create_panel()
         + _library_list(store)
-        + _search_panel(search)
-        + _search_results(store, search)
-        + _browse_panel(store, walk)
+        + _search_panel(app.library_search)
+        + _search_results(store, app.library_search)
+        + _browse_panel(store, app.library_walk)
     )
-    return render_shell(title="Custom", current="custom", body=body)
+
+
+def history_body(store: CuratedStore, fields: dict[str, list[str]] | None = None) -> str:
+    name, ruleset = _topic(store, fields or {})
+    return _STYLE + _save_panel(name, ruleset) + _history_list(store)
+
+
+def get_custom(app, fields: dict[str, list[str]] | None = None) -> str:
+    return render_shell(title="Custom", current="custom", body=custom_body(app))
 
 
 def post_custom(app, fields: dict[str, list[str]]) -> str:
@@ -118,14 +124,15 @@ def post_custom(app, fields: dict[str, list[str]]) -> str:
                 walk["end"] = ""
         if "end" in fields:
             walk["end"] = _field(fields, "end")
-    return "/custom"
+    return "/build?view=custom"
 
 
 def get_history(store: CuratedStore, fields: dict[str, list[str]] | None = None) -> str:
-    fields = fields or {}
-    name, ruleset = _topic(store, fields)
-    body = _STYLE + _save_panel(name, ruleset) + _history_list(store)
-    return render_shell(title="History", current="history", body=body)
+    return render_shell(
+        title="History",
+        current="history",
+        body=history_body(store, fields),
+    )
 
 
 def post_history(store: CuratedStore, fields: dict[str, list[str]]) -> str:
@@ -137,19 +144,20 @@ def post_history(store: CuratedStore, fields: dict[str, list[str]]) -> str:
             copied = copy_history(store, history_id)
             _hold_copied(store, copied)
             return _sheet_location(copied.unit.topic_name, copied.unit.topic_ruleset, "edit")
-        return "/history"
+        return "/build?view=history"
     if action == "save":
         sheet = current_sheet(store, name, ruleset) if name else None
         if sheet is not None:
             save_history(store, sheet)
-    return "/history"
+    return "/build?view=history"
 
 
 def _create_panel() -> str:
     return (
         '<section class="panel" id="create-custom-panel">\n'
         "<h2>Custom</h2>\n"
-        '<form id="create-custom" method="post" action="/custom">\n'
+        '<form id="create-custom" method="post" action="/build">\n'
+        '<input type="hidden" name="view" value="custom">\n'
         '<input type="hidden" name="action" value="create">\n'
         '<label for="create-kind">Kind</label>\n'
         '<input id="create-kind" name="kind" type="text" value="drill">\n'
@@ -218,7 +226,8 @@ def _edit_form(custom: CustomLesson) -> str:
     lesson = custom.lesson
     return (
         f'<form id="edit-{html.escape(custom.id, quote=True)}" class="edit-row" '
-        'method="post" action="/custom">\n'
+        'method="post" action="/build">\n'
+        '<input type="hidden" name="view" value="custom">\n'
         '<input type="hidden" name="action" value="edit">\n'
         f'<input type="hidden" name="custom_id" value="{html.escape(custom.id, quote=True)}">\n'
         '<label>Kind<input name="kind" type="text" '
@@ -239,7 +248,8 @@ def _edit_form(custom: CustomLesson) -> str:
 def _delete_form(custom_id: str) -> str:
     return (
         f'<form id="delete-{html.escape(custom_id, quote=True)}" class="row-form" '
-        'method="post" action="/custom">\n'
+        'method="post" action="/build">\n'
+        '<input type="hidden" name="view" value="custom">\n'
         '<input type="hidden" name="action" value="delete">\n'
         f'<input type="hidden" name="custom_id" value="{html.escape(custom_id, quote=True)}">\n'
         '<button type="submit" class="warn">Delete</button>\n'
@@ -265,7 +275,8 @@ def _search_panel(search: dict[str, str]) -> str:
     return (
         '<section class="panel" id="search-panel">\n'
         "<h2>Search</h2>\n"
-        '<form id="search-library" method="post" action="/custom">\n'
+        '<form id="search-library" method="post" action="/build">\n'
+        '<input type="hidden" name="view" value="custom">\n'
         '<input type="hidden" name="action" value="search">\n'
         + "".join(inputs)
         + '<button type="submit">Search</button>\n'
@@ -400,7 +411,8 @@ def _browse_form(form_id: str, fields: dict[str, str], label: str, selected: boo
     on = " on" if selected else ""
     return (
         f'<form id="{html.escape(form_id, quote=True)}" class="row-form" '
-        'method="post" action="/custom">'
+        'method="post" action="/build">'
+        '<input type="hidden" name="view" value="custom">'
         f"{hidden}"
         f'<button type="submit" class="row{on}">{html.escape(label)}</button>'
         "</form>"
@@ -411,7 +423,8 @@ def _save_panel(name: str, ruleset: str) -> str:
     return (
         '<section class="panel" id="save-history-panel">\n'
         "<h2>History</h2>\n"
-        '<form id="save-history" method="post" action="/history">\n'
+        '<form id="save-history" method="post" action="/build">\n'
+        '<input type="hidden" name="view" value="history">\n'
         '<input type="hidden" name="action" value="save">\n'
         f'<input type="hidden" name="name" value="{html.escape(name, quote=True)}">\n'
         f'<input type="hidden" name="ruleset" value="{html.escape(ruleset, quote=True)}">\n'
@@ -466,7 +479,8 @@ def _history_card(store: CuratedStore, entry) -> str:
         )
     copy = (
         f'<form id="copy-{html.escape(entry.id, quote=True)}" class="row-form" '
-        'method="post" action="/history">\n'
+        'method="post" action="/build">\n'
+        '<input type="hidden" name="view" value="history">\n'
         '<input type="hidden" name="action" value="copy">\n'
         f'<input type="hidden" name="history_id" value="{html.escape(entry.id, quote=True)}">\n'
         '<button type="submit">Copy to a new unit</button>\n'
@@ -517,8 +531,8 @@ def _topic(store: CuratedStore, fields: dict[str, list[str]]) -> tuple[str, str]
 
 
 def _sheet_location(name: str, ruleset: str, mode: str) -> str:
-    query = {"name": name, "ruleset": ruleset, "mode": mode}
-    return "/sheet?" + urlencode(query)
+    query = {"phase": "draft", "name": name, "ruleset": ruleset, "mode": mode}
+    return "/build?" + urlencode(query)
 
 
 def _field(fields: dict[str, list[str]], key: str) -> str:
@@ -526,5 +540,3 @@ def _field(fields: dict[str, list[str]], key: str) -> str:
     return (values[0] if values else "").strip()
 
 
-add_screen(Screen("custom", "/custom", "Custom", get=get_custom, post=post_custom))
-add_screen(Screen("history", "/history", "History", get=get_history, post=post_history))

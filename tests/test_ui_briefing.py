@@ -144,19 +144,13 @@ def _form(page: _Page, action: str, **matches: str) -> dict[str, object]:
 
 
 def _briefing_url(app: CoachApp, name: str, ruleset: str) -> str:
-    return app.url.rstrip("/") + "/briefing?" + urlencode(
-        {"name": name, "ruleset": ruleset}
+    return app.url.rstrip("/") + "/build?" + urlencode(
+        {"phase": "briefing", "name": name, "ruleset": ruleset}
     )
 
 
 def _open_topic_page(app: CoachApp, name: str, ruleset: str) -> _Page:
-    return _Page(
-        _get(
-            app.url.rstrip("/")
-            + "/topics?"
-            + urlencode({"name": name, "ruleset": ruleset})
-        )
-    )
+    return _Page(_get(_briefing_url(app, name, ruleset)))
 
 
 def test_briefing_names_the_open_topic(tmp_path):
@@ -338,7 +332,8 @@ def test_topic_page_links_to_the_briefing(tmp_path):
         briefing = _Page(_get(urljoin(app.url, href)))
 
     parsed = urlparse(href)
-    assert parsed.path == "/briefing"
+    assert parsed.path == "/build"
+    assert "phase=briefing" in href or "briefing" in parsed.query
     assert topic.name in briefing.text
     assert topic.ruleset in briefing.text
     store = CuratedStore.open(tmp_path)
@@ -402,7 +397,7 @@ def test_system_words_start_empty_and_replace_in_place(tmp_path):
         empty = _Page(_get(_briefing_url(app, topic.name, topic.ruleset)))
         form = _form(empty, "choose_system")
         assert form["method"] == "post"
-        assert form["action"] == "/briefing"
+        assert form["action"] == "/build"
         assert form["inputs"].get("words") == ""
         first = _Page(
             _post(
@@ -484,7 +479,7 @@ def test_set_aside_hides_and_ending_shows_again(tmp_path):
         page = _Page(_get(_briefing_url(app, topic.name, topic.ruleset)))
         hidden = _Page(
             _post(
-                app.url.rstrip("/") + "/briefing",
+                app.url.rstrip("/") + "/build",
                 dict(_form(page, "set_aside", earlier_name="Knee cut")["inputs"]),
             )
         )
@@ -492,7 +487,7 @@ def test_set_aside_hides_and_ending_shows_again(tmp_path):
         assert "Cut to mount." not in disagreement
         shown = _Page(
             _post(
-                app.url.rstrip("/") + "/briefing",
+                app.url.rstrip("/") + "/build",
                 dict(
                     _form(hidden, "end_set_aside", earlier_name="Knee cut")["inputs"]
                 ),
@@ -528,13 +523,13 @@ def test_several_set_asides_sit_on_one_topic(tmp_path):
         page = _Page(_get(_briefing_url(app, topic.name, topic.ruleset)))
         after_knee = _Page(
             _post(
-                app.url.rstrip("/") + "/briefing",
+                app.url.rstrip("/") + "/build",
                 dict(_form(page, "set_aside", earlier_name="Knee cut")["inputs"]),
             )
         )
         after_both = _Page(
             _post(
-                app.url.rstrip("/") + "/briefing",
+                app.url.rstrip("/") + "/build",
                 dict(
                     _form(after_knee, "set_aside", earlier_name="Toreando")["inputs"]
                 ),
@@ -570,12 +565,12 @@ def test_advisor_reads_live_words_and_stores_no_frozen_copy(tmp_path):
         app.store._briefing_advisor = advisor
         page = _Page(_get(_briefing_url(app, topic.name, topic.ruleset)))
         _post(
-            app.url.rstrip("/") + "/briefing",
+            app.url.rstrip("/") + "/build",
             dict(_form(page, "set_aside", earlier_name="Knee cut")["inputs"]),
         )
         earlier = _Page(_get(_briefing_url(app, "Knee cut", "gi")))
         _post(
-            app.url.rstrip("/") + "/briefing",
+            app.url.rstrip("/") + "/build",
             {
                 **_form(earlier, "choose_system")["inputs"],
                 "words": "Knee slice then mount.",
@@ -584,14 +579,14 @@ def test_advisor_reads_live_words_and_stores_no_frozen_copy(tmp_path):
         hidden = _Page(_get(_briefing_url(app, topic.name, topic.ruleset)))
         shown = _Page(
             _post(
-                app.url.rstrip("/") + "/briefing",
+                app.url.rstrip("/") + "/build",
                 dict(
                     _form(hidden, "end_set_aside", earlier_name="Knee cut")["inputs"]
                 ),
             )
         )
         _post(
-            app.url.rstrip("/") + "/briefing",
+            app.url.rstrip("/") + "/build",
             {
                 **_form(earlier, "choose_system")["inputs"],
                 "words": "Cut, freeze, mount.",

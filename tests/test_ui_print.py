@@ -104,11 +104,13 @@ def _get(url: str) -> str:
 
 
 def _print_url(app: CoachApp, name: str = "Tight waist", ruleset: str = "gi") -> str:
-    return app.url.rstrip("/") + "/print?" + urlencode({"name": name, "ruleset": ruleset})
+    return app.url.rstrip("/") + "/build?" + urlencode(
+        {"phase": "print", "name": name, "ruleset": ruleset}
+    )
 
 
 def _print_href(name: str = "Tight waist", ruleset: str = "gi") -> str:
-    return "/print?" + urlencode({"name": name, "ruleset": ruleset})
+    return "/build?" + urlencode({"phase": "print", "name": name, "ruleset": ruleset})
 
 
 def test_print_action_uses_packet_pages_landscape_then_whole_portrait_cards(tmp_path):
@@ -202,7 +204,8 @@ def test_print_screen_calls_packet_and_skips_named_pdf_libraries():
     assert "design_session" in source
     assert "import coach_app.ui_print" in app_source
     assert app_source.count("import coach_app.ui_print") == 1
-    assert any(screen.path == "/print" for screen in app_mod.SCREENS)
+    assert any(screen.path == "/build" for screen in app_mod.SCREENS)
+    assert all(screen.path != "/print" for screen in app_mod.SCREENS)
     assert "reportlab" not in folded
     assert "weasyprint" not in folded
     assert "pdfkit" not in folded

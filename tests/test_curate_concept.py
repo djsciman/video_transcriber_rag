@@ -347,15 +347,23 @@ def test_curate_concept_saves_each_catalog_home(tmp_path):
                 next_id=2,
             )
         )
-        picker = _get(base + "/design?" + urlencode({"name": "Hooks", "ruleset": "gi"}))
+        from coach_app.store import Topic
+
+        stored.put_topic(Topic(name="Hooks", ruleset="gi"))
+        picker = _get(
+            base
+            + "/build?"
+            + urlencode({"name": "Hooks", "ruleset": "gi", "phase": "design"})
+        )
         assert f'name="citation_id" value="{named_id}"' in picker
         assert f'name="citation_id" value="{bare_id}"' not in picker
         _post_pairs(
             base,
-            "/design",
+            "/build",
             [
                 ("name", "Hooks"),
                 ("ruleset", "gi"),
+                ("phase", "design"),
                 ("action", "citation"),
                 ("mark_id", "mark-1"),
                 ("citation_id", bare_id),

@@ -6,9 +6,7 @@ Headed browser is unavailable in this environment; urllib is the stand-in.
 from __future__ import annotations
 
 import inspect
-import json
 from html.parser import HTMLParser
-from pathlib import Path
 from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
 
@@ -89,30 +87,6 @@ def _post(url: str, fields: dict[str, str]) -> str:
         return response.read().decode("utf-8")
 
 
-def _curate_url(app: CoachApp) -> str:
-    return app.url.rstrip("/") + "/curate/volume"
-
-
-def _knee_cut_volume() -> dict:
-    return {
-        "video_file": "Half Guard Passing and Dynamic Pins - Volume 1.mp4",
-        "chapters": [{"title": "The knee cut", "start": 0.0, "end": 180.0}],
-        "segments": [
-            {
-                "start": 12.5,
-                "end": 20.0,
-                "text": "frame the far hip",
-                "source": "SPEECH",
-            },
-        ],
-    }
-
-
-def _write_volume(path: Path, volume: dict) -> Path:
-    path.write_text(json.dumps(volume), encoding="utf-8")
-    return path
-
-
 def _accept_gi(store: CuratedStore):
     return store.accept(
         {
@@ -164,7 +138,7 @@ def _welcome_form(page: _Page, instructional: str) -> dict[str, object]:
 def _open_topic(app: CoachApp, name: str, ruleset: str) -> _Page:
     return _Page(
         _post(
-            urljoin(app.url, "/topics"),
+            urljoin(app.url, "/build"),
             {"name": name, "ruleset": ruleset},
         )
     )
@@ -173,21 +147,11 @@ def _open_topic(app: CoachApp, name: str, ruleset: str) -> _Page:
 def test_marking_a_showing_stores_a_caveat(tmp_path):
     seeded = CuratedStore.open(tmp_path)
     citation = _accept_gi(seeded)
-    volume = _write_volume(tmp_path / "knee.json", _knee_cut_volume())
 
     with CoachApp(tmp_path) as app:
-        _post(
-            _curate_url(app),
-            {
-                "action": "load",
-                "volume_path": str(volume),
-                "instructor": "John Danaher",
-                "instructional": "Half Guard Passing and Dynamic Pins",
-            },
-        )
-        page = _Page(_get(_curate_url(app)))
+        page = _open_topic(app, "Knee cut", "gi")
         form = _mark_form(page, citation.id)
-        marked = _Page(_post(_curate_url(app), dict(form["inputs"])))
+        marked = _Page(_post(urljoin(app.url, form["action"]), dict(form["inputs"])))
 
     assert OTHER_RULESET_CAVEAT in marked.text
     assert "caveat" in marked.text.casefold()

@@ -397,7 +397,8 @@ def test_build_reopens_a_topic_and_remove_clears_what_belonged_to_it(tmp_path):
         again = _open_form(_Page(_get(app.url.rstrip("/") + "/build")))
         _post(urljoin(app.url, again["action"]), {"name": "Knee cut", "ruleset": "gi"})
 
-    assert "Knee cut" not in blank.text
+    assert "Same-ruleset citations" not in blank.text
+    assert "Knee cut (gi)" in blank.text
     assert _open_form(blank)
     assert _editable_named(reopened, "name") == []
     assert _editable_named(reopened, "ruleset") == []

@@ -114,7 +114,15 @@ class _Page(HTMLParser):
 
 
 def _design(app: CoachApp, name: str = "Tight waist", ruleset: str = "gi") -> str:
-    return app.url.rstrip("/") + "/design?" + urlencode({"name": name, "ruleset": ruleset})
+    return app.url.rstrip("/") + "/build?" + urlencode(
+        {"phase": "design", "name": name, "ruleset": ruleset}
+    )
+
+
+def _draft(app: CoachApp, name: str = "Tight waist", ruleset: str = "gi") -> str:
+    return app.url.rstrip("/") + "/build?" + urlencode(
+        {"phase": "draft", "name": name, "ruleset": ruleset}
+    )
 
 
 def _get(url: str) -> str:
@@ -155,7 +163,7 @@ def _mark_keys(session):
 
 
 def _open_topic(app: CoachApp, name: str = "Tight waist", ruleset: str = "gi") -> None:
-    _post(app.url.rstrip("/") + "/topics", {"name": name, "ruleset": ruleset})
+    _post(app.url.rstrip("/") + "/build", {"name": name, "ruleset": ruleset})
 
 
 def _install_tight_waist(store: CuratedStore) -> None:
@@ -202,24 +210,24 @@ def test_design_is_on_the_nav_without_prototype_chrome(tmp_path):
         _open_topic(app)
         page = _Page(_get(_design(app)))
 
-    assert any(href == "/design" and label == "Design" for href, label in home.links)
+    assert any(
+        "phase=design" in href and label == "Design" for href, label in page.links
+    )
+    assert all(href.split("?", 1)[0] != "/design" for href, _label in home.links)
     assert "add-walk" in page.sections
     assert "map-stage" in page.sections or "design-map" in page.markup
-    assert "unit-prompt" in page.sections or 'id="unit-prompt"' in page.markup
-    assert "draft" in page.sections or 'id="draft"' in page.markup
-    prompt_at = page.markup.find('id="unit-prompt"')
+    assert 'id="unit-prompt"' not in page.markup
+    assert 'id="draft"' not in page.markup
     walk_at = page.markup.find('id="add-walk"')
     canvas_at = page.markup.find('id="map-stage"')
-    draft_at = page.markup.find('id="draft"')
-    assert 0 <= prompt_at < walk_at < canvas_at < draft_at
+    assert 0 <= walk_at < canvas_at
     assert "grid-template-columns: minmax(16rem, 22rem)" not in page.markup
     layout_slice = page.markup[walk_at:canvas_at]
     assert "design-layout" not in layout_slice
-    assert "Propose canvas and Draft" in page.markup
-    assert "Convert canvas to Draft" in page.markup
+    assert "Propose canvas and Draft" not in page.markup
     assert "Recenter" in page.markup
     assert "Zoom" in page.markup
-    assert "Reset marks" in page.markup
+    assert "panToPointer" in page.markup
     assert "PROTOTYPE" not in page.markup
     assert "Load sample" not in page.markup
     assert "Guided walkthroughs" not in page.markup
@@ -304,15 +312,13 @@ def test_empty_canvas_add_keeps_existing_marks(tmp_path):
         ):
             page = _Page(_post(url, _form(page, form_id)["inputs"]))
         before = design_session(app.store, "Tight waist", "gi")
-        start = _form(page, "start-add")
-        after_page = _Page(_post(url, start["inputs"]))
+        after_page = _Page(_get(url))
         after = design_session(app.store, "Tight waist", "gi")
 
     assert ("named move", old_school.id) in _mark_keys(before)
     assert _mark_keys(after) == _mark_keys(before)
     assert "Old school sweep" in after_page.markup
-    assert "stroke-dasharray" in after_page.markup
-    assert "draft" in after_page.markup
+    assert 'id="design-map"' in after_page.markup
 
 
 def test_left_click_edits_and_right_click_deletes(tmp_path):
@@ -337,7 +343,7 @@ def test_left_click_edits_and_right_click_deletes(tmp_path):
         assert selected.selected_id == named.id
         assert "edit-mark" in edited.sections
         assert "Old school sweep" in edited.sections.get("edit-mark", edited.text)
-        assert "Coach notes" in edited.sections.get("edit-mark", edited.text)
+        assert "Leave edit" in edited.sections.get("edit-mark", edited.text)
         deleted = _Page(_post(url, _form(edited, f"delete-{named.id}")["inputs"]))
         after = design_session(app.store, "Tight waist", "gi")
 
@@ -405,9 +411,8 @@ def test_pan_zoom_recenter_exist_and_design_does_not_pack(tmp_path):
     lowered = page.markup.casefold()
     assert "recenter" in lowered
     assert "zoom" in lowered
-    assert "reset marks" in lowered
-    assert "applypan" in lowered or "ui.pan" in page.markup
-    assert "leader" in lowered or "layoutlabels" in lowered
+    assert "pantopointer" in lowered
+    assert "applypan" in lowered
     assert "put_class" not in lowered
     store = CuratedStore.open(tmp_path)
     assert store.classes() == ()
@@ -461,7 +466,7 @@ def test_propose_fills_canvas_and_draft_from_the_unit_paragraph(tmp_path):
                 "cut the knee through to mount",
             ),
         )
-        url = _design(app)
+        url = _draft(app)
         page = _Page(
             _post(
                 url,
@@ -529,11 +534,12 @@ def test_convert_packs_a_hand_built_canvas_and_refuses_an_empty_map(tmp_path):
     with CoachApp(tmp_path) as app:
         _open_topic(app)
         url = _design(app)
+        draft = _draft(app)
         empty = _Page(
             _post(
-                url,
+                draft,
                 {
-                    **_form(_Page(_get(url)), "convert-draft")["inputs"],
+                    **_form(_Page(_get(draft)), "convert-draft")["inputs"],
                     "action": "convert",
                 },
             )
@@ -552,9 +558,9 @@ def test_convert_packs_a_hand_built_canvas_and_refuses_an_empty_map(tmp_path):
             page = _Page(_post(url, _form(page, form_id)["inputs"]))
         packed = _Page(
             _post(
-                url,
+                draft,
                 {
-                    **_form(page, "convert-draft")["inputs"],
+                    **_form(_Page(_get(draft)), "convert-draft")["inputs"],
                     "action": "convert",
                 },
             )
@@ -581,13 +587,14 @@ def test_first_draft_is_glued_dashed_class_cards_without_edit_or_playback(tmp_pa
     with CoachApp(tmp_path) as app:
         _open_topic(app)
         _install_tight_waist(app.store)
-        url = _design(app)
+        url = _draft(app)
         page = _Page(
             _post(
                 url,
                 {
                     "name": "Tight waist",
                     "ruleset": "gi",
+                    "phase": "draft",
                     "action": "propose",
                     "paragraph": TIGHT_WAIST_PARAGRAPH,
                 },

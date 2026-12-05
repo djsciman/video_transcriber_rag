@@ -6,6 +6,7 @@ import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -87,15 +88,35 @@ def _post(url: str, fields: dict[str, str]) -> str:
         return response.read().decode("utf-8")
 
 
+_RETIRED_ROUTES = (
+    "/topics",
+    "/briefing",
+    "/finder",
+    "/design",
+    "/sheet",
+    "/place",
+    "/print",
+    "/custom",
+    "/history",
+    "/curate/volume",
+)
+
+
 def test_coach_opens_home_and_empty_topics_are_valid(tmp_path):
+    """The browser entry is the three jobs, not the old topic home."""
     with CoachApp(tmp_path) as app:
         markup = _get(app.url)
+        build = _Page(_get(app.url.rstrip("/") + "/build"))
     page = _Page(markup)
+    chrome = _Chrome(markup)
 
-    assert "coach" in page.title.lower()
-    assert any(href == "/" and label == "Home" for href, label in page.links)
-    assert "No topics yet." in page.text
+    assert [tab["label"] for tab in chrome.tabs] == ["Accept", "Curate", "Build a unit"]
+    assert [tab["href"] for tab in chrome.tabs] == ["/accept", "/curate", "/build"]
+    offered = {href.split("?", 1)[0] for href, _label in page.links}
+    assert offered.isdisjoint(_RETIRED_ROUTES)
+    assert "No topics yet." in build.text
     assert "student login" not in page.text.lower()
+    assert "Coach-only" in page.text
     assert "PROTOTYPE" not in markup
     assert "Load sample" not in markup
     store = CuratedStore.open(tmp_path)
@@ -107,7 +128,7 @@ def test_home_lists_topics_already_in_the_store(tmp_path):
     seeded.put_topic(Topic(name="Knee cut", ruleset="gi"))
 
     with CoachApp(tmp_path) as app:
-        page = _Page(_get(app.url))
+        page = _Page(_get(app.url.rstrip("/") + "/build"))
 
     assert "Knee cut" in page.text
     assert "gi" in page.text
@@ -249,31 +270,29 @@ def test_server_factory_is_flask_with_debug_and_reloader_off(tmp_path):
 
 
 def test_shell_binds_this_machine_and_spec70_screens_still_open(tmp_path):
-    routes = (
-        "/",
-        "/topics",
-        "/briefing",
-        "/finder",
-        "/design",
-        "/sheet",
-        "/place",
-        "/print",
-        "/custom",
-        "/history",
-    )
+    """Old spec-70 pages are gone. Settings on the job bar still saves."""
     with CoachApp(tmp_path) as app:
         host, _port = app.httpd.server_address
         assert host == "127.0.0.1"
         assert app.url.startswith("http://127.0.0.1:")
-        for path in routes:
+        for path in ("/", "/accept", "/curate", "/build"):
             markup = _get(app.url.rstrip("/") + path)
             page = _Page(markup)
             assert page.title
-            assert [tab["label"] for tab in _Chrome(markup).tabs] == [
+            tabs = _Chrome(markup).tabs
+            assert [tab["label"] for tab in tabs[:3]] == [
                 "Accept",
                 "Curate",
                 "Build a unit",
             ]
+            assert [tab["href"] for tab in tabs[:3]] == ["/accept", "/curate", "/build"]
+        for path in _RETIRED_ROUTES:
+            try:
+                _get(app.url.rstrip("/") + path)
+            except HTTPError as error:
+                assert error.code == 404
+            else:
+                raise AssertionError(path)
         _post(
             app.url.rstrip("/") + "/settings",
             {
