@@ -240,9 +240,14 @@ def _run_cell(card) -> str:
         "sparring": "Scenario",
         "game": "Condition",
     }.get(lesson.kind, "")
-    text = card.what_to_run[0] if card.what_to_run else ""
+    lines = card.what_to_run
+    text = lines[0] if lines else ""
     heading = f'<span class="tiny">{label}</span>' if label else ""
-    return f"{heading}<div>{html.escape(text)}</div>"
+    rest = ""
+    if len(lines) > 1:
+        items = "".join(f"<li>{html.escape(item)}</li>" for item in lines[1:])
+        rest = f'<ul class="steps">{items}</ul>'
+    return f"{heading}<div>{html.escape(text)}</div>{rest}"
 
 
 def _mark_label(store, mark) -> str:

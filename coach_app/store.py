@@ -797,6 +797,10 @@ class CuratedStore:
         return tuple(self._classes.values())
 
     def put_lesson(self, lesson: Lesson) -> Lesson:
+        if lesson.kind not in {"technique", "drill", "sparring", "game"}:
+            raise ValueError(
+                "A lesson is a technique, a drill, sparring, or a game."
+            )
         self._require_lesson_connection(lesson)
         return self._put_identified(self._lessons, lesson)
 

@@ -348,7 +348,8 @@ def test_curate_concept_saves_each_catalog_home(tmp_path):
             )
         )
         picker = _get(base + "/design?" + urlencode({"name": "Hooks", "ruleset": "gi"}))
-        assert CONCEPT not in picker
+        assert f'name="citation_id" value="{named_id}"' in picker
+        assert f'name="citation_id" value="{bare_id}"' not in picker
         _post_pairs(
             base,
             "/design",

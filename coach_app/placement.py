@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from coach_app.citations import is_concept_pick
 from coach_app.store import (
     Citation,
     EnrichmentNode,
@@ -43,12 +44,21 @@ def citations_for_lesson(store, lesson_target):
     target = str(lesson_target or "").strip()
     if not target:
         validate_lesson_connection()
-    wanted = set(_named_move_ids_for(store, target))
-    wanted.discard("")
+    node = store.enrichment_node(target)
+    if node is not None and node.kind == "system":
+        members = set(system_members(node))
+        found = []
+        for citation in store.citations():
+            named = citation.named_move_id or ""
+            if named and named in members:
+                found.append(citation)
+            elif not named and target in tuple(citation.system_ids or ()):
+                found.append(citation)
+        return tuple(found)
     return tuple(
         citation
         for citation in store.citations()
-        if citation.named_move_id and citation.named_move_id in wanted
+        if citation.named_move_id == target
     )
 
 
@@ -61,6 +71,44 @@ def citations_for_design_mark(store, named_move_id):
         for citation in store.citations()
         if citation.named_move_id == target
     )
+
+
+def citations_for_system_mark(store, system_id):
+    """System membership with no named move. Named-move links stay on their mark."""
+    target = str(system_id or "").strip()
+    if not target:
+        return ()
+    return tuple(
+        citation
+        for citation in store.citations()
+        if not (citation.named_move_id or "")
+        and target in tuple(citation.system_ids or ())
+    )
+
+
+def without_concept_picks(store, citation_ids) -> tuple[str, ...]:
+    """Drop concept picks so a glued drill keeps the partner job only."""
+    kept = []
+    for citation_id in citation_ids:
+        citation = store.citation(citation_id)
+        if citation is not None and is_concept_pick(citation):
+            continue
+        kept.append(citation_id)
+    return tuple(kept)
+
+
+def carried_concept_ids(store, lesson_target, already) -> tuple[str, ...]:
+    """Named-move membership puts a concept on the system lesson with no system stamp."""
+    have = set(already)
+    carried = []
+    for citation in citations_for_lesson(store, lesson_target):
+        if citation.id in have or not citation.named_move_id:
+            continue
+        if not is_concept_pick(citation):
+            continue
+        carried.append(citation.id)
+        have.add(citation.id)
+    return tuple(carried)
 
 
 SYSTEM_REQUIRES_TWO = "A system needs a name and at least two named moves."
@@ -141,8 +189,3 @@ def apply_placement_decisions(store, decisions):
     return tuple(updated)
 
 
-def _named_move_ids_for(store, lesson_target: str) -> tuple[str, ...]:
-    node = store.enrichment_node(lesson_target)
-    if node is not None and node.kind == "system":
-        return system_members(node)
-    return (lesson_target,)

@@ -335,6 +335,13 @@ class ExtractedIndex:
     def rows(self) -> tuple[ExtractedRow, ...]:
         return self._query_rows()
 
+    def by_unique_identifier(self, unique_identifier: str) -> ExtractedRow | None:
+        ident = canonical_unique_identifier(unique_identifier)
+        if not ident:
+            return None
+        found = self._query_rows("unique_identifier = ?", (ident,))
+        return found[0] if found else None
+
     def hop_walk(self, **filters) -> tuple[ExtractedRow, ...]:
         unknown = sorted(name for name in filters if name not in HOP_WALK_FILTERS)
         if unknown:

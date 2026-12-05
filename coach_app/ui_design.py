@@ -9,6 +9,8 @@ from urllib.parse import urlencode
 
 from coach_app.app import Screen, add_screen, render_shell
 from coach_app.build import DRAFT_COLUMNS, BuildAdvisor, Draft, convert, propose
+from coach_app.citations import concept_lines
+from coach_app.edit import lesson_lines
 from coach_app.design import (
     ADD_WALK,
     AddWalk,
@@ -517,7 +519,7 @@ def _edit_panel(store, session, name, ruleset, bundle) -> str:
     title = html.escape(_mark_label(store, mark))
     notes = html.escape(bundle["notes"].get(mark.id, ""))
     cites = ""
-    if mark.kind == "named move":
+    if mark.kind in {"named move", "system"}:
         offered = citations_on_mark(store, session, mark.id)
         chosen = {pair[1] for pair in session.chosen_citations if pair[0] == mark.target}
         cards = []
@@ -525,7 +527,7 @@ def _edit_panel(store, session, name, ruleset, bundle) -> str:
             on = " chosen" if citation.id in chosen else ""
             label = "Chosen" if citation.id in chosen else "Use citation"
             cards.append(
-                f'<div class="cite{on}">{html.escape(citation.movement)}'
+                f'<div class="cite{on}">{html.escape(_citation_label(citation))}'
                 + _form(
                     f"citation-{citation.id}",
                     name,
@@ -631,7 +633,7 @@ def _class_card(store, packed, index: int) -> str:
             f'<td class="cell-lesson">{_lesson_cell(store, lesson, _glued(lesson, nxt), follow)}</td>'
             f'<td class="cell-type"><span class="pill pill-{row_kind}">{kind}</span></td>'
             f'<td class="cell-target">{_target_cell(store, lesson)}</td>'
-            f'<td class="cell-run">{_what_to_run(store, lesson)}</td>'
+            f'<td class="cell-run">{_what_to_run(store, lesson, include_concepts=not follow)}</td>'
             "</tr>"
         )
     heads = "".join(f"<th>{html.escape(column)}</th>" for column in DRAFT_COLUMNS)
@@ -693,21 +695,36 @@ def _target_cell(store, lesson) -> str:
     )
 
 
-def _what_to_run(store, lesson) -> str:
+def _what_to_run(store, lesson, *, include_concepts: bool = True) -> str:
+    lines = lesson_lines(store, lesson, include_concepts=include_concepts)
     if lesson.kind == "technique":
-        bullets = []
-        for citation_id in lesson.citations:
-            citation = store.citation(citation_id)
-            if citation is not None:
-                bullets.extend(citation.step_bullets)
-        if not bullets:
+        if not lines:
             return '<span class="tiny">No citations chosen yet.</span>'
-        items = "".join(f"<li>{html.escape(bullet)}</li>" for bullet in bullets)
+        items = "".join(f"<li>{html.escape(bullet)}</li>" for bullet in lines)
         return f'<ul class="steps">{items}</ul>'
-    if lesson.kind == "drill":
-        job = html.escape(lesson.partner_job) if lesson.partner_job else ""
-        return f'<span class="tiny">Partner job</span><div>{job}</div>'
-    return ""
+    label = {
+        "drill": "Partner job",
+        "sparring": "Scenario",
+        "game": "Condition",
+    }.get(lesson.kind, "")
+    if not label:
+        return ""
+    text = html.escape(lines[0]) if lines else ""
+    rest = ""
+    if len(lines) > 1:
+        items = "".join(f"<li>{html.escape(item)}</li>" for item in lines[1:])
+        rest = f'<ul class="steps">{items}</ul>'
+    heading = f'<span class="tiny">{label}</span>'
+    return f"{heading}<div>{text}</div>{rest}"
+
+
+def _citation_label(citation) -> str:
+    if citation.movement:
+        return citation.movement
+    lines = concept_lines(citation)
+    if lines:
+        return lines[0]
+    return "Curated technique"
 
 
 def _target_name(store, target_id: str) -> str:
@@ -1302,14 +1319,14 @@ def _build_edit(store, session, name: str, ruleset: str) -> str:
         return ""
     title = html.escape(_mark_label(store, mark))
     cites = ""
-    if mark.kind == "named move":
+    if mark.kind in {"named move", "system"}:
         offered = citations_on_mark(store, session, mark.id)
         chosen = {pair[1] for pair in session.chosen_citations if pair[0] == mark.target}
         cards = []
         for citation in offered:
             label = "Chosen" if citation.id in chosen else "Use citation"
             cards.append(
-                f'<div class="cite">{html.escape(citation.movement)}'
+                f'<div class="cite">{html.escape(_citation_label(citation))}'
                 + _build_form(
                     f"citation-{citation.id}",
                     name,
