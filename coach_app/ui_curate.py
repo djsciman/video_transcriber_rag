@@ -16,6 +16,7 @@ from coach_app.placement import put_catalog_system
 from coach_app.settings import extracted_index_path
 from coach_app.statements import StatementDrafter, propose_statements
 from coach_app.store import Citation, CuratedStore, Showing, coach_authored
+from coach_app.ui_catalog import editor_of, post_catalog, render_window
 from coach_app.topics import OTHER_RULESET_CAVEAT, mark_other_ruleset_showing
 
 _STYLE = """
@@ -590,12 +591,12 @@ _SITTING_SCRIPT = """
 
 
 def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
-    section = _text(fields, "section")
-    if section == "systems":
+    explicit = _text(fields, "editor")
+    if explicit not in {"systems", "catalog"}:
+        explicit = ""
+    if _text(fields, "section") == "systems" and not explicit:
         return _systems_page(app, fields)
-    if section == "catalog":
-        body = _section_tabs("catalog") + '<section class="panel"><h2>Hop catalog</h2></section>'
-        return render_shell(title="Curate", current="curate", body=body)
+    editor = explicit or editor_of(fields)
     creating, authored = _authored_target(app.store, fields)
     index = _open_index(app)
     try:
@@ -608,23 +609,35 @@ def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
     finally:
         if index is not None:
             index.close()
-    detail = creating or authored is not None or sitting is not None
+    detail = creating or authored is not None or sitting is not None or bool(editor)
     queue = _queue_section(
         app.store, fields, rows, detail=detail, banner=banner, choices=choices
     )
-    window = _detail_window(app.store, fields, sitting, authored, creating)
+    if editor:
+        window = render_window(
+            app, fields, page_path="/curate", default_return="/curate"
+        )
+        script = ""
+    else:
+        window = _detail_window(app.store, fields, sitting, authored, creating)
+        script = f"<script>{_SITTING_SCRIPT}</script>\n"
     body = (
-        _section_tabs("techniques")
+        _section_tabs(editor or "techniques")
         + '<div class="accept-frame">\n'
         + queue
         + window
-        + f"<script>{_SITTING_SCRIPT}</script>\n"
+        + script
         + "</div>\n"
     )
     return render_shell(title="Curate", current="curate", body=body)
 
 
 def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
+    catalog = post_catalog(
+        app, fields, page_path="/curate", default_return="/curate"
+    )
+    if catalog is not None:
+        return catalog
     action = _text(fields, "action")
     if action == "save_system":
         return _save_system(app.store, fields)
@@ -702,8 +715,8 @@ def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
 def _section_tabs(current: str) -> str:
     items = (
         ("techniques", "/curate", "Techniques/Concepts"),
-        ("systems", "/curate?section=systems", "Systems"),
-        ("catalog", "/curate?section=catalog", "Hop catalog"),
+        ("systems", "/curate?editor=systems&return_to=/curate", "Systems"),
+        ("catalog", "/curate?editor=catalog&return_to=/curate", "Hop catalog"),
     )
     links = []
     for key, href, label in items:

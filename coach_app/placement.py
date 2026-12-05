@@ -63,12 +63,23 @@ def citations_for_design_mark(store, named_move_id):
     )
 
 
+SYSTEM_REQUIRES_TWO = "A system needs a name and at least two named moves."
+
+
 def put_catalog_system(store, name, named_move_ids):
-    members = tuple(named_move_ids)
-    if len(members) < 2:
-        raise ValueError("A catalog system is two or more named moves.")
+    title = str(name or "").strip()
+    members: list[str] = []
+    for raw in named_move_ids:
+        token = str(raw or "").strip()
+        node = store.enrichment_node(token)
+        if node is None or node.kind != "named move" or not str(node.name or "").strip():
+            continue
+        if node.id not in members:
+            members.append(node.id)
+    if not title or len(members) < 2:
+        raise ValueError(SYSTEM_REQUIRES_TWO)
     return store.put_enrichment_node(
-        EnrichmentNode(kind="system", name=name, members=members)
+        EnrichmentNode(kind="system", name=title, members=tuple(members))
     )
 
 

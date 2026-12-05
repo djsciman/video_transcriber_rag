@@ -568,6 +568,26 @@ class ExtractedIndex:
         scored.sort(key=lambda item: (item[0], item[1]))
         return tuple(item[2] for item in scored) + tuple(rest)
 
+    def rename_reviewed_hops(self, fields, old: str, new: str) -> None:
+        """Replace one hop value on reviewed techniques. Unreviewed rows stay."""
+        previous = str(old or "")
+        updated = str(new or "")
+        if not previous or previous == updated:
+            return
+        wanted = tuple(field for field in fields if field in HOP_FIELDS)
+        if not wanted:
+            return
+        for row in self.rows():
+            if row.kind != "technique" or row.status != "reviewed":
+                continue
+            changes = {}
+            for field in wanted:
+                current = getattr(row, field) or ""
+                if current.rstrip("*") == previous:
+                    changes[field] = updated
+            if changes:
+                self.save(row, changes)
+
     def save(self, row, fields, *, write_back_corpus=False, corpus_root=None) -> None:
         self._write_finder(
             row,

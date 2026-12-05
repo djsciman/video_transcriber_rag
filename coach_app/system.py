@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from coach_app.store import CuratedStore, SetAside, Topic
+from coach_app.placement import put_catalog_system
+from coach_app.store import CuratedStore, SetAside, Topic, canonical_unique_identifier
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,36 @@ def set_aside(store: CuratedStore, this_topic: Topic, earlier_topic: Topic) -> S
             earlier_topic_ruleset=earlier_topic.ruleset,
         )
     )
+
+
+UNCURATED_MEMBER = (
+    "An unreviewed member cannot join until it has been Accepted "
+    "and Curated onto a named move."
+)
+
+
+def save_catalog_system(store, name, named_move_ids):
+    """Store a named system. A name and two named moves are required."""
+    return put_catalog_system(store, name, named_move_ids)
+
+
+def named_move_ready_for_system(store, row) -> str:
+    """Named-move id when this reviewed row may join a system."""
+    if row is None:
+        return ""
+    ident = canonical_unique_identifier(getattr(row, "unique_identifier", ""))
+    if getattr(row, "status", "") != "reviewed" or not ident:
+        return ""
+    chosen = ""
+    for citation in store.citations():
+        if citation.unique_identifier == ident and citation.named_move_id:
+            chosen = citation.named_move_id
+    if not chosen:
+        return ""
+    node = store.enrichment_node(chosen)
+    if node is None or node.kind != "named move" or not str(node.name or "").strip():
+        return ""
+    return node.id
 
 
 def end_set_aside(store: CuratedStore, this_topic: Topic, earlier_topic: Topic) -> None:

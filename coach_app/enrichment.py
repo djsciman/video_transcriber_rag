@@ -5,6 +5,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
+FIXED_OCCUPANCY = ("top", "bottom", "neutral")
+FIXED_RULESET = ("gi", "no-gi", "both")
+FIXED_LISTS = "Occupancy and ruleset stay fixed lists."
+CATALOG_HOP_FIELDS = {
+    "position": ("start_position", "end_position"),
+    "type of move": ("move_type",),
+    "submission": ("end_position",),
+    "named move": ("named_move",),
+}
+
 FAMILY_SIDES = {
     "guard": "bottom",
     "leg-entanglement": "bottom",
@@ -194,6 +204,26 @@ def suggest_named_moves(
             scored.append((score, node))
     scored.sort(key=lambda item: (-item[0], str(getattr(item[1], "name", "")).casefold()))
     return tuple(scored[:limit])
+
+
+def rename_catalog_hop(store, index, node_id: str, new_name: str) -> str:
+    """Rename a hop-catalog value and the reviewed hops that still use it.
+
+    Occupancy and ruleset are not catalog values. Returns a refusal, or ""
+    when the rename is stored.
+    """
+    node = store.enrichment_node(str(node_id or ""))
+    if node is None or node.kind not in CATALOG_HOP_FIELDS:
+        return FIXED_LISTS
+    title = str(new_name or "").strip()
+    if not title:
+        return "A hop catalog value needs a name."
+    old = node.name
+    if title != old:
+        store.rename_enrichment_node(node.id, title)
+        if index is not None and old:
+            index.rename_reviewed_hops(CATALOG_HOP_FIELDS[node.kind], old, title)
+    return ""
 
 
 def occupancy_for(
