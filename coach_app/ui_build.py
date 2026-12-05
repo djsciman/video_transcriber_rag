@@ -1,4 +1,4 @@
-"""Build a unit: phase tabs, an open topic, the briefing memo, and the finder."""
+"""Build a unit: phase tabs, briefing, the finder, and the Design map."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from coach_app.briefing import brief_topic
 from coach_app.store import CuratedStore, Topic
 from coach_app.topics import open_topic, remove_topic
 from coach_app.ui_briefing import _STYLE, _advisor, _memo
+from coach_app.ui_design import apply_build_design, build_design_panel
 from coach_app.ui_finder import catalog_browser
 from coach_app.ui_topics import _ensure_unit
 
@@ -124,7 +125,7 @@ def _briefing_panel(store: CuratedStore, topic: Topic) -> str:
     return f"<style>{_STYLE}</style>\n" + _memo(store, topic, memo)
 
 
-def _phase_panel(app, topic: Topic, phase: str) -> str:
+def _phase_panel(app, topic: Topic, phase: str, fields: dict[str, list[str]]) -> str:
     store = app.store
     if phase == "briefing":
         return _briefing_panel(store, topic)
@@ -133,6 +134,8 @@ def _phase_panel(app, topic: Topic, phase: str) -> str:
             app,
             hidden={"next": _phase_href("finder", topic.name, topic.ruleset)},
         )
+    if phase == "design":
+        return build_design_panel(app, topic, focus=_first(fields, "focus"))
     return f'<section id="{html.escape(phase, quote=True)}"></section>\n'
 
 
@@ -145,7 +148,7 @@ def render_build(app, fields: dict[str, list[str]]) -> str:
         panel = _open_form()
     else:
         tabs = _phase_tabs(phase, topic.name, topic.ruleset)
-        panel = _topic_identity(topic) + _phase_panel(app, topic, phase)
+        panel = _topic_identity(topic) + _phase_panel(app, topic, phase, fields)
     body = (
         '<section class="panel">\n'
         "<h2>Build a unit</h2>\n"
@@ -156,12 +159,22 @@ def render_build(app, fields: dict[str, list[str]]) -> str:
     return render_shell(title="Build a unit", current="build", body=body)
 
 
+def _design_post(fields: dict[str, list[str]]) -> bool:
+    if _first(fields, "phase") != "design":
+        return False
+    if _first(fields, "action"):
+        return True
+    return any(_first(fields, step) for step in ("family", "position", "occupancy", "type", "end", "named move", "value"))
+
+
 def submit_build(store: CuratedStore, fields: dict[str, list[str]]) -> str:
     name = _first(fields, "name")
     ruleset = _first(fields, "ruleset")
     if _first(fields, "remove"):
         remove_topic(store, name, ruleset)
         return "/build"
+    if _design_post(fields):
+        return apply_build_design(store, fields)
     topic = open_topic(store, name, ruleset)
     if topic is None:
         return "/build"
