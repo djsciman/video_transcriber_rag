@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import pickle
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 from coach_app.citations import (
@@ -32,6 +32,10 @@ def canonical_unique_identifier(value) -> str:
         return ""
     text = value.strip()
     return text if UNIQUE_IDENTIFIER_RE.fullmatch(text) else ""
+
+
+def _plain(value) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 @dataclass(frozen=True)
@@ -73,7 +77,41 @@ class Citation:
     unique_identifier: str = ""
     named_move_id: str = ""
     coach_notes: str = ""
+    ruleset: str = ""
+    start_occupancy: str = ""
+    start_position: str = ""
+    end_occupancy: str = ""
+    end_position: str = ""
+    move_type: str = ""
+    main_ideas: str = ""
+    steps: str = ""
     id: str = ""
+
+
+def coach_authored(citation: Citation | None) -> bool:
+    """A coach-authored curated technique holds its teaching body and no citation."""
+    if not isinstance(citation, Citation):
+        return False
+    return (
+        not citation.unique_identifier
+        and not citation.instructor
+        and not citation.instructional
+        and not citation.volume
+        and not citation.chapter
+        and not citation.showings
+        and bool(citation.movement)
+    )
+
+
+def _citation_from_record(record: Citation) -> Citation:
+    present = getattr(record, "__dict__", {})
+    kwargs = {}
+    for field in fields(Citation):
+        if field.name in present:
+            kwargs[field.name] = present[field.name]
+        else:
+            kwargs[field.name] = field.default
+    return Citation(**kwargs)
 
 
 @dataclass(frozen=True)
@@ -250,6 +288,14 @@ class CuratedStore:
                 cleaned_statement=None,
                 step_bullets=(),
                 showings=(),
+                ruleset="",
+                start_occupancy="",
+                start_position="",
+                end_occupancy="",
+                end_position="",
+                move_type="",
+                main_ideas="",
+                steps="",
             )
         else:
             citation = replace(citation, unique_identifier="")
@@ -270,6 +316,63 @@ class CuratedStore:
                 unique_identifier=ident,
                 named_move_id=named_move_id,
                 coach_notes=coach_notes,
+            )
+        )
+
+    def curate_authored(
+        self,
+        *,
+        name: str,
+        ruleset: str = "",
+        start_occupancy: str = "",
+        start_position: str = "",
+        end_occupancy: str = "",
+        end_position: str = "",
+        move_type: str = "",
+        main_ideas: str = "",
+        steps: str = "",
+    ) -> Citation:
+        """Store a coach-authored teaching body. It has no unique identifier and no citation."""
+        title = name.strip() if isinstance(name, str) else ""
+        if not title:
+            raise ValueError("Enter a name before Curate.")
+        body = steps if isinstance(steps, str) else ""
+        kept = body.strip()
+        lines = tuple(line.strip() for line in kept.splitlines() if line.strip())
+        return self.put_citation(
+            Citation(
+                movement=title,
+                ruleset=_plain(ruleset),
+                start_occupancy=_plain(start_occupancy),
+                start_position=_plain(start_position),
+                end_occupancy=_plain(end_occupancy),
+                end_position=_plain(end_position),
+                move_type=_plain(move_type),
+                main_ideas=_plain(main_ideas),
+                steps=kept,
+                step_bullets=lines,
+            )
+        )
+
+    def place_authored(
+        self,
+        citation_id: str,
+        *,
+        named_move_id: str = "",
+        coach_notes: str = "",
+    ) -> Citation:
+        """Store decorators on a coach-authored technique. Does not copy an index row."""
+        existing = self.citation(citation_id)
+        if not coach_authored(existing):
+            raise ValueError("Place a coach-authored technique")
+        notes = coach_notes if isinstance(coach_notes, str) else ""
+        link = named_move_id.strip() if isinstance(named_move_id, str) else ""
+        return self.put_citation(
+            replace(
+                existing,
+                named_move_id=link,
+                coach_notes=notes,
+                unique_identifier="",
             )
         )
 
@@ -802,7 +905,10 @@ class CuratedStore:
         payload = pickle.loads(target.read_bytes())
         self._instructionals = payload.get("instructionals", {})
         self._volumes = payload.get("volumes", {})
-        self._citations = payload.get("citations", {})
+        self._citations = {
+            key: _citation_from_record(value)
+            for key, value in payload.get("citations", {}).items()
+        }
         self._topics = payload.get("topics", {})
         self._other_ruleset = payload.get("other_ruleset", {})
         self._set_asides = payload.get("set_asides", {})

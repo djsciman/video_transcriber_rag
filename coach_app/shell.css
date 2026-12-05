@@ -171,6 +171,18 @@ nav a[aria-current="page"] { border-color: var(--accent); }
   padding: 0.45rem 0.6rem;
   margin: 0 0 0.6rem;
 }
+.authored-block {
+  margin: 1.15rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.authored-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.authored-head h3 { margin: 0; font-size: 14px; color: var(--ink); }
 .section-tabs { display: flex; gap: 0; margin: 0 0 0.8rem; }
 .section-tabs a {
   text-decoration: none;
