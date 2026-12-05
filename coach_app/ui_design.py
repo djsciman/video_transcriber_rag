@@ -1627,4 +1627,3 @@ var DesignGraph = (function () {
 """
 
 
-add_screen(Screen("design", "/design", "Design", get=get_design, post=post_design))

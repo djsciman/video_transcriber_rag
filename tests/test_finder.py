@@ -114,7 +114,7 @@ class _Page(HTMLParser):
 
 
 def _finder(app: CoachApp) -> str:
-    return app.url.rstrip("/") + "/finder"
+    return app.url.rstrip("/") + "/build?phase=finder"
 
 
 def _get(url: str) -> str:
@@ -155,7 +155,11 @@ def test_finder_is_on_the_nav_without_prototype_chrome(tmp_path):
         home = _Page(_get(app.url))
         page = _Page(_get(_finder(app)))
 
-    assert any(href == "/finder" and label == "Finder" for href, label in home.links)
+    assert any(
+        href.startswith("/build") and "phase=finder" in href and label == "Finder"
+        for href, label in page.links
+    )
+    assert all(href.split("?", 1)[0] != "/finder" for href, _label in home.links)
     assert "Starting position" in page.text
     assert "Type of move" in page.text
     assert "Ending position or submission" in page.text
@@ -175,7 +179,7 @@ def test_hierarchy_browse_and_search_reach_named_moves(tmp_path):
         page = _Page(_get(url))
         starts = _form(page, "start-half-guard")
         assert starts["method"] == "post"
-        assert starts["action"] == "/finder"
+        assert starts["action"] == "/build"
         page = _Page(_post(url, starts["inputs"]))
         assert "Pass" in page.sections.get("types", "")
         page = _Page(_post(url, _form(page, "type-pass")["inputs"]))
@@ -223,7 +227,7 @@ def test_one_position_identity_and_submissions_are_end_only(tmp_path):
         assert "start-loop-choke" not in {form["id"] for form in page.forms}
 
         found = _Page(
-            _post(url, {"action": "search", "query": "Loop choke"})
+            _post(url, {"phase": "finder", "action": "search", "query": "Loop choke"})
         )
 
     assert "Loop choke" in found.sections.get("search-results", found.text)
@@ -337,7 +341,9 @@ def test_later_runtime_keeps_catalog_edits(tmp_path):
     with CoachApp(tmp_path) as later:
         url = _finder(later)
         page = _Page(_get(url))
-        found = _Page(_post(url, {"action": "search", "query": "Coach knee slice"}))
+        found = _Page(
+            _post(url, {"phase": "finder", "action": "search", "query": "Coach knee slice"})
+        )
 
     assert "Worm half" in page.text
     assert "Coach knee slice" in found.text

@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 from urllib.parse import urlencode
 
-from coach_app.app import Screen, add_screen, render_shell
+from coach_app.app import render_shell
 from coach_app.briefing import BriefingAdvisor, BriefingMemo, brief_topic
 from coach_app.store import Citation, CuratedStore, Showing, Topic
 from coach_app.system import (
@@ -120,7 +120,11 @@ textarea {
 
 
 def briefing_location(name: str, ruleset: str) -> str:
-    return "/briefing?" + urlencode({"name": name, "ruleset": ruleset})
+    query = {"phase": "briefing"}
+    if name:
+        query["name"] = name
+        query["ruleset"] = ruleset
+    return "/build?" + urlencode(query)
 
 
 def render_briefing(store: CuratedStore, fields: dict[str, list[str]]) -> str:
@@ -182,7 +186,9 @@ def _system_advisor(store: CuratedStore):
 def _memo(store: CuratedStore, topic: Topic, memo: BriefingMemo) -> str:
     pill_class = "pill-gi" if memo.topic_ruleset == "gi" else "pill-no-gi"
     pill_label = f"{html.escape(memo.topic_ruleset)} topic"
-    same = "".join(_citation_item(store, citation) for citation in memo.same_ruleset_citations)
+    same = "".join(
+        _citation_item(store, citation, topic) for citation in memo.same_ruleset_citations
+    )
     sides = tuple(side.citation for side in memo.disagreement)
     notes = system_conflicts(store, topic, sides, _system_advisor(store))
     parts = [
@@ -198,7 +204,7 @@ def _memo(store: CuratedStore, topic: Topic, memo: BriefingMemo) -> str:
         "<h3>Same-ruleset citations</h3>\n",
         f'<ul class="cite-list">{same}</ul>\n' if same else '<p class="empty">No same-ruleset citations.</p>\n',
         "</section>\n",
-        _other_section(store, memo),
+        _other_section(store, topic, memo),
         _disagreement_section(store, topic, memo, notes),
         _system_section(topic),
         _set_asides_section(store, topic),
@@ -207,11 +213,11 @@ def _memo(store: CuratedStore, topic: Topic, memo: BriefingMemo) -> str:
     return "".join(parts)
 
 
-def _other_section(store: CuratedStore, memo: BriefingMemo) -> str:
+def _other_section(store: CuratedStore, topic: Topic, memo: BriefingMemo) -> str:
     if not memo.other_ruleset_citations:
         return ""
     cards = "".join(
-        _other_card(store, citation) for citation in memo.other_ruleset_citations
+        _other_card(store, citation, topic) for citation in memo.other_ruleset_citations
     )
     caveat = _caveat_box(memo)
     return (
@@ -224,13 +230,13 @@ def _other_section(store: CuratedStore, memo: BriefingMemo) -> str:
     )
 
 
-def _other_card(store: CuratedStore, citation: Citation) -> str:
+def _other_card(store: CuratedStore, citation: Citation, topic: Topic) -> str:
     return (
         '<div class="other-card">\n'
         f'<div class="cite-head">{html.escape(citation.movement)} '
         '<span class="pill pill-other">other-ruleset</span></div>\n'
         f"{_citation_meta(citation)}\n"
-        f"{_playback(store, citation)}\n"
+        f"{_playback(store, citation, topic)}\n"
         f"{_steps(citation.step_bullets)}\n"
         "</div>\n"
     )
@@ -284,7 +290,7 @@ def _side(store: CuratedStore, topic: Topic, citation: Citation, notes) -> str:
         f"<strong>{instructor}</strong>\n"
         f'<div class="cite-head">{html.escape(citation.movement)}</div>\n'
         f"{_citation_meta(citation)}\n"
-        f"{_playback(store, citation)}\n"
+        f"{_playback(store, citation, topic)}\n"
         f"{_steps(citation.step_bullets)}\n"
         f"{conflicts}"
         "</div>\n"
@@ -296,7 +302,7 @@ def _conflict_note(topic: Topic, note) -> str:
         '<div class="conflict">\n'
         f'<div class="cite-head">{html.escape(note.earlier_topic_name)}</div>\n'
         f"<p>{html.escape(note.system)}</p>\n"
-        '<form method="post" action="/briefing">\n'
+        '<form method="post" action="/build">\n'
         f"{_topic_fields(topic)}"
         '<input type="hidden" name="action" value="set_aside">\n'
         f'<input type="hidden" name="earlier_name" value="{html.escape(note.earlier_topic_name, quote=True)}">\n'
@@ -315,7 +321,7 @@ def _system_section(topic: Topic) -> str:
         '<section id="system">\n'
         "<h3>System</h3>\n"
         f"{empty}"
-        '<form method="post" action="/briefing">\n'
+        '<form method="post" action="/build">\n'
         f"{_topic_fields(topic)}"
         '<input type="hidden" name="action" value="choose_system">\n'
         '<label for="system-words">How this topic is taught</label>\n'
@@ -338,7 +344,7 @@ def _set_asides_section(store: CuratedStore, topic: Topic) -> str:
             '<div class="set-aside">\n'
             f'<div class="cite-head">{html.escape(record.earlier_topic_name)}</div>\n'
             f"<p>{html.escape(live)}</p>\n"
-            '<form method="post" action="/briefing">\n'
+            '<form method="post" action="/build">\n'
             f"{_topic_fields(topic)}"
             '<input type="hidden" name="action" value="end_set_aside">\n'
             f'<input type="hidden" name="earlier_name" value="{html.escape(record.earlier_topic_name, quote=True)}">\n'
@@ -359,15 +365,16 @@ def _topic_fields(topic: Topic) -> str:
     return (
         f'<input type="hidden" name="name" value="{html.escape(topic.name, quote=True)}">\n'
         f'<input type="hidden" name="ruleset" value="{html.escape(topic.ruleset, quote=True)}">\n'
+        '<input type="hidden" name="phase" value="briefing">\n'
     )
 
 
-def _citation_item(store: CuratedStore, citation: Citation) -> str:
+def _citation_item(store: CuratedStore, citation: Citation, topic: Topic) -> str:
     return (
         "<li>\n"
         f'<div class="cite-head">{html.escape(citation.movement)}</div>\n'
         f"{_citation_meta(citation)}\n"
-        f"{_playback(store, citation)}\n"
+        f"{_playback(store, citation, topic)}\n"
         f"{_steps(citation.step_bullets)}\n"
         "</li>\n"
     )
@@ -387,14 +394,28 @@ def _citation_meta(citation: Citation) -> str:
     return f'<div class="cite-meta">{html.escape(meta)}</div>'
 
 
-def _playback(store: CuratedStore, citation: Citation) -> str:
+def _playback(store: CuratedStore, citation: Citation, topic: Topic) -> str:
     lines = []
     for showing in citation.showings:
-        lines.append(_play_line(store, citation, showing))
+        lines.append(_play_line(store, citation, showing, topic))
     return "\n".join(lines)
 
 
-def _play_line(store: CuratedStore, citation: Citation, showing: Showing) -> str:
+def _mark_form(topic: Topic, citation: Citation, showing: Showing) -> str:
+    playback = showing.playback_link or ""
+    return (
+        '<form method="post" action="/build">\n'
+        f"{_topic_fields(topic)}"
+        '<input type="hidden" name="action" value="mark">\n'
+        f'<input type="hidden" name="citation_id" value="{html.escape(citation.id, quote=True)}">\n'
+        f'<input type="hidden" name="timestamp" value="{html.escape(str(showing.timestamp), quote=True)}">\n'
+        f'<input type="hidden" name="playback_link" value="{html.escape(playback, quote=True)}">\n'
+        '<button type="submit">Mark aside</button>\n'
+        "</form>\n"
+    )
+
+
+def _play_line(store: CuratedStore, citation: Citation, showing: Showing, topic: Topic) -> str:
     playback = store.resolve_playback(
         citation,
         showing,
@@ -409,9 +430,19 @@ def _play_line(store: CuratedStore, citation: Citation, showing: Showing) -> str
     visible = f"{clock} · {label} · {status}"
     href = playback.path.as_uri() if playback.available else ""
     href_attr = f' href="{html.escape(href, quote=True)}"' if href else ""
+    caveat = getattr(showing, "caveat", "") or ""
+    caveat_html = (
+        '<div class="caveat-box">'
+        '<span class="pill pill-caveat">caveat</span> '
+        f"{html.escape(caveat)}</div>\n"
+        if caveat
+        else ""
+    )
     return (
         f'<div class="cite-meta"><a class="play"{href_attr}>'
-        f"{html.escape(visible)}</a></div>"
+        f"{html.escape(visible)}</a></div>\n"
+        f"{caveat_html}"
+        f"{_mark_form(topic, citation, showing)}"
     )
 
 
@@ -434,4 +465,4 @@ def _first(fields: dict[str, list[str]], key: str) -> str:
     return values[0] if values else ""
 
 
-add_screen(Screen("briefing", "/briefing", "", get=render_briefing, post=submit_briefing))
+

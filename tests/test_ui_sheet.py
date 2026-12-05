@@ -176,7 +176,8 @@ def _sheet(app: CoachApp, name: str = "Tight waist", ruleset: str = "gi", mode: 
     query = {"name": name, "ruleset": ruleset}
     if mode:
         query["mode"] = mode
-    return app.url.rstrip("/") + "/sheet?" + urlencode(query)
+    query["phase"] = "draft"
+    return app.url.rstrip("/") + "/build?" + urlencode(query)
 
 
 def _pack(app: CoachApp) -> _Page:
@@ -193,13 +194,13 @@ def _pack(app: CoachApp) -> _Page:
             ),
         )
     )
-    url = _design(app)
     return _Page(
         _post(
-            url,
+            app.url.rstrip("/") + "/build",
             {
                 "name": "Tight waist",
                 "ruleset": "gi",
+                "phase": "draft",
                 "action": "propose",
                 "paragraph": TIGHT_WAIST_PARAGRAPH,
             },
@@ -214,15 +215,23 @@ def test_read_and_edit_are_modes_of_the_same_sheet_and_draft_stays_no_edit(tmp_p
         draft_html = packed.sections.get("draft", packed.text)
         read = _Page(_get(_sheet(app, mode="read")))
         edit = _Page(_get(_sheet(app, mode="edit")))
-        switched = _Page(_post(_sheet(app), _form(read, "mode-edit")["inputs"]))
+        edit_href = next(
+            href
+            for href, label in read.links
+            if label == "Edit" and "mode=edit" in href
+        )
+        switched = _Page(_get(app.url.rstrip("/") + edit_href))
 
-    assert any(href == "/sheet" and label == "Sheet" for href, label in home.links)
+    assert any(
+        "phase=draft" in href and label == "Draft" for href, label in packed.links
+    )
+    assert all(href.split("?", 1)[0] != "/sheet" for href, _label in home.links)
     assert packed.sections.get("draft") or 'id="draft"' in packed.markup
     assert "Add: " not in draft_html
     assert "contenteditable" not in packed.markup.casefold()
     assert "remove-" not in {form["id"] for form in packed.forms}
-    assert read.sections.get("sheet") or 'id="sheet"' in read.markup
-    assert edit.sections.get("sheet") or 'id="sheet"' in edit.markup
+    assert 'id="draft"' in read.markup
+    assert 'id="draft"' in edit.markup
     assert 'data-mode="read"' in read.markup
     assert 'data-mode="edit"' in edit.markup
     assert "class-card" in read.markup
@@ -234,8 +243,8 @@ def test_read_and_edit_are_modes_of_the_same_sheet_and_draft_stays_no_edit(tmp_p
     assert "PROTOTYPE" not in read.markup
     assert "Load sample" not in edit.markup
     assert "variant" not in read.markup.lower()
-    assert any(form["id"] == "mode-read" for form in read.forms)
-    assert any(form["id"] == "mode-edit" for form in read.forms)
+    assert any(label == "Read" and "mode=read" in href for href, label in read.links)
+    assert any(label == "Edit" and "mode=edit" in href for href, label in read.links)
     assert any(form["id"].startswith("remove-") for form in edit.forms)
     assert not any(form["id"].startswith("remove-") for form in read.forms)
     assert not any(form["id"].startswith("add-") for form in read.forms)

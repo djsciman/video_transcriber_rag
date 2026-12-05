@@ -364,13 +364,15 @@ def _pack_forms(name, ruleset, ui) -> str:
 
 
 def _library_links(name, ruleset) -> str:
-    history = "/history"
+    custom = {"view": "custom"}
+    history = {"view": "history"}
     if name and ruleset:
-        history = "/history?" + urlencode({"name": name, "ruleset": ruleset})
+        custom.update({"name": name, "ruleset": ruleset})
+        history.update({"name": name, "ruleset": ruleset})
     return (
         '<p class="library-links">'
-        '<a href="/custom">Custom</a> '
-        f'<a href="{html.escape(history, quote=True)}">Unit history</a>'
+        f'<a href="/build?{urlencode(custom)}">Custom</a> '
+        f'<a href="/build?{html.escape(urlencode(history), quote=True)}">Unit history</a>'
         "</p>\n"
     )
 
@@ -873,4 +875,3 @@ def _mode(mode: str) -> str:
     return key
 
 
-add_screen(Screen("sheet", "/sheet", "Sheet", get=get_sheet, post=post_sheet))

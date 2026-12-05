@@ -1691,5 +1691,4 @@ def _raw(fields, name: str) -> str:
 
 
 add_screen(Screen("curate", "/curate", "", get=render_technique_queue, post=post_technique_queue))
-add_screen(Screen("curate-volume", "/curate/volume", "", get=render_curate, post=post_curate))
 

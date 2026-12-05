@@ -15,7 +15,8 @@ from coach_app.ui_design import apply_build_design, build_design_panel
 from coach_app.ui_print import build_print_panel
 from coach_app.ui_sheet import apply_build_draft, build_draft_panel
 from coach_app.ui_finder import catalog_browser
-from coach_app.ui_topics import _ensure_unit
+from coach_app.topics import welcome_other_ruleset
+from coach_app.ui_topics import _ensure_unit, _other_ruleset_panel
 
 _PHASES = (
     ("briefing", "Briefing"),
@@ -95,6 +96,20 @@ def _phase_tabs(selected: str, name: str = "", ruleset: str = "") -> str:
     )
 
 
+def _topic_list(store: CuratedStore) -> str:
+    topics = store.topics()
+    if not topics:
+        return '<p class="empty">No topics yet.</p>\n'
+    items = []
+    for topic in topics:
+        href = _phase_href("briefing", topic.name, topic.ruleset)
+        label = f"{html.escape(topic.name)} ({html.escape(topic.ruleset)})"
+        items.append(
+            f'<li><a href="{html.escape(href, quote=True)}">{label}</a></li>'
+        )
+    return "<ul>\n" + "\n".join(items) + "\n</ul>\n"
+
+
 def _open_form() -> str:
     return (
         '<form method="post" action="/build">\n'
@@ -125,7 +140,11 @@ def _briefing_panel(store: CuratedStore, topic: Topic) -> str:
     memo = brief_topic(store, topic.name, topic.ruleset, _advisor(store))
     if memo is None:
         return '<p class="empty">That topic is not open.</p>\n'
-    return f"<style>{_STYLE}</style>\n" + _memo(store, topic, memo)
+    return (
+        f"<style>{_STYLE}</style>\n"
+        + _memo(store, topic, memo)
+        + _other_ruleset_panel(store, topic)
+    )
 
 
 def _phase_panel(app, topic: Topic, phase: str, fields: dict[str, list[str]]) -> str:
@@ -166,15 +185,35 @@ def _editor_href(phase: str, name: str, ruleset: str, editor: str) -> str:
     return "/build?" + urlencode(query)
 
 
+def _library_panel(app, fields: dict[str, list[str]], topic: Topic | None) -> str:
+    from coach_app.ui_library import custom_body, history_body
+
+    view = _first(fields, "view")
+    if view == "history":
+        body = history_body(app.store, fields)
+    else:
+        body = custom_body(app)
+    if topic is None:
+        return body
+    return _topic_identity(topic) + body
+
+
 def render_build(app, fields: dict[str, list[str]]) -> str:
     store = app.store
     phase = _selected_phase(fields)
     topic = store.topic(_first(fields, "name"), _first(fields, "ruleset"))
     name = topic.name if topic is not None else ""
     ruleset = topic.ruleset if topic is not None else ""
-    if topic is None:
+    view = _first(fields, "view")
+    if view in {"custom", "history"}:
+        tabs = _phase_tabs("", name, ruleset)
+        panel = _library_panel(app, fields, topic)
+    elif topic is None:
         tabs = _phase_tabs(phase)
-        panel = _open_form() + _catalog_links(phase, "", "")
+        finder = ""
+        if phase == "finder":
+            finder = catalog_browser(app, hidden={"next": "/build?phase=finder"})
+        panel = _topic_list(store) + _open_form() + finder + _catalog_links(phase, "", "")
     else:
         tabs = _phase_tabs(phase, topic.name, topic.ruleset)
         panel = (
@@ -225,6 +264,38 @@ def submit_build(app, fields: dict[str, list[str]]) -> str:
     store = app.store
     name = _first(fields, "name")
     ruleset = _first(fields, "ruleset")
+    view = _first(fields, "view")
+    if view == "custom":
+        from coach_app.ui_library import post_custom
+
+        return post_custom(app, fields)
+    if view == "history":
+        from coach_app.ui_library import post_history
+
+        return post_history(store, fields)
+    if _first(fields, "phase") == "finder":
+        from coach_app.ui_finder import post_finder
+
+        return post_finder(app, fields)
+    action = _first(fields, "action")
+    kept = name.rstrip(" ")
+    if action == "mark":
+        from coach_app.ui_curate import _mark_aside
+
+        _mark_aside(store, fields)
+        return _phase_href("briefing", kept, ruleset)
+    if action in {"choose_system", "set_aside", "end_set_aside"}:
+        from coach_app.ui_briefing import submit_briefing
+
+        return submit_briefing(store, fields)
+    if _first(fields, "welcome"):
+        topic = store.topic(kept, ruleset)
+        instructional = _first(fields, "instructional")
+        if topic is not None and instructional:
+            welcome_other_ruleset(
+                store, topic, instructional, _first(fields, "welcome") == "yes"
+            )
+        return _phase_href("briefing", kept, ruleset)
     if _first(fields, "remove"):
         remove_topic(store, name, ruleset)
         return "/build"

@@ -301,4 +301,3 @@ def _field(fields: dict[str, list[str]], key: str) -> str:
     return (values[0] if values else "").strip()
 
 
-add_screen(Screen("print", "/print", "", get=get_print))

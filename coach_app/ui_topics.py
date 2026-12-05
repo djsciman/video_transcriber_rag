@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 from urllib.parse import urlencode
 
-from coach_app.app import Screen, add_screen, render_shell
+from coach_app.app import render_shell
 from coach_app.store import CuratedStore, Instructional, Topic, Unit
 from coach_app.topics import (
     OTHER_RULESET_CAVEAT,
@@ -38,7 +38,9 @@ _STYLE = """
 
 
 def topic_location(name: str, ruleset: str) -> str:
-    return "/topics?" + urlencode({"name": name, "ruleset": ruleset})
+    return "/build?" + urlencode(
+        {"phase": "briefing", "name": name, "ruleset": ruleset}
+    )
 
 
 def _first(fields: dict[str, list[str]], key: str) -> str:
@@ -76,7 +78,8 @@ def render_topic(store: CuratedStore, fields: dict[str, list[str]]) -> str:
         f"<h2>{escaped_name} ({escaped_ruleset})</h2>\n"
         f'<p><a href="{html.escape(briefing_href, quote=True)}">Briefing</a></p>\n'
         f'<p><a href="{html.escape(design_href, quote=True)}">Design</a></p>\n'
-        '<form method="post" action="/topics">\n'
+        '<form method="post" action="/build">\n'
+        '<input type="hidden" name="phase" value="briefing">\n'
         f'<input type="hidden" name="name" value="{html.escape(topic.name, quote=True)}">\n'
         f'<input type="hidden" name="ruleset" value="{html.escape(topic.ruleset, quote=True)}">\n'
         '<input type="hidden" name="remove" value="1">\n'
@@ -149,7 +152,8 @@ def _welcome_card(
     return (
         "<li>\n"
         f"<div>{html.escape(instructional.name)} ({html.escape(instructional.ruleset)})</div>\n"
-        '<form method="post" action="/topics">\n'
+        '<form method="post" action="/build">\n'
+        '<input type="hidden" name="phase" value="briefing">\n'
         f'<input type="hidden" name="name" value="{html.escape(topic.name, quote=True)}">\n'
         f'<input type="hidden" name="ruleset" value="{html.escape(topic.ruleset, quote=True)}">\n'
         f'<input type="hidden" name="instructional" value="{html.escape(instructional.name, quote=True)}">\n'
@@ -163,4 +167,3 @@ def _welcome_card(
     )
 
 
-add_screen(Screen("topic", "/topics", "", get=render_topic, post=submit_topic))

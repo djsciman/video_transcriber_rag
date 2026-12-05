@@ -231,4 +231,3 @@ def _bullets(text: str) -> tuple[str, ...]:
     return tuple(line.strip() for line in text.splitlines() if line.strip())
 
 
-add_screen(Screen("place", "/place", "Place", get=get_place, post=post_place))
