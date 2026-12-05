@@ -484,7 +484,7 @@ def _queue(words: str, rows, fields, *, find: str = "", kind: str = "both", inde
         empty_message=empty,
         hop_chips=chips,
         hop_browse=_hop_browse(index, fields, visible) if index is not None else "",
-        hop_open=True,
+        hop_open=bool(hop_filters),
         kind_tools=_kind_tools(kind),
         unreviewed=unreviewed,
         queue_count=total if words or hop_filters else None,

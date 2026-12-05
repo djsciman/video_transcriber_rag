@@ -21,7 +21,7 @@ from coach_app.settings import (
 from coach_app.leave_script import LEAVE_SCRIPT
 from coach_app.store import CuratedStore
 
-DEFAULT_LOCATION = Path.cwd() / "curated-store"
+DEFAULT_LOCATION = Path.home() / ".coach_app" / "curated-store"
 _PACKAGE = Path(__file__).resolve().parent
 _CSS = (_PACKAGE / "shell.css").read_text(encoding="utf-8")
 
@@ -268,6 +268,20 @@ def _flask_app(coach: CoachApp) -> Flask:
     return flask_app
 
 
+def _durable_store_location(location: Path) -> Path:
+    location = location.expanduser()
+    if location != DEFAULT_LOCATION:
+        return location
+    target = location / "state"
+    if target.is_file():
+        return location
+    previous = Path.cwd() / "curated-store" / "state"
+    if previous.is_file():
+        location.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(previous.read_bytes())
+    return location
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Open the coach-only advising application in a browser on this machine."
@@ -275,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--location",
         default=str(DEFAULT_LOCATION),
-        help="Curated store location (default: curated-store next to the process).",
+        help="Curated store location (default: ~/.coach_app/curated-store).",
     )
     parser.add_argument(
         "--host",
@@ -284,9 +298,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args(argv)
-    app = CoachApp(args.location, host=args.host, port=args.port)
+    location = _durable_store_location(Path(args.location))
+    app = CoachApp(location, host=args.host, port=args.port)
     app.start()
+    from coach_app.settings import extracted_index_path, settings_path
+
     print(f"Coach advising is open at {app.url} on this machine.")
+    print(f"Curated store (units, lessons, history): {location}")
+    print(f"Settings: {settings_path()}")
+    index = extracted_index_path()
+    print(f"Extracted index: {index if index is not None else '(set in Settings)'}")
     try:
         app.wait()
     except KeyboardInterrupt:

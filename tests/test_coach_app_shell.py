@@ -251,6 +251,12 @@ def test_job_bar_has_three_tabs_and_settings_is_not_a_tab(tmp_path):
         assert panel.index(":root") < markup.index("#settings-panel {")
 
 
+def test_default_curated_store_is_under_home_coach_app():
+    from coach_app.app import DEFAULT_LOCATION
+
+    assert DEFAULT_LOCATION == Path.home() / ".coach_app" / "curated-store"
+
+
 def test_server_factory_is_flask_with_debug_and_reloader_off(tmp_path):
     import threading
     from importlib.metadata import version

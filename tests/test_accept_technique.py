@@ -45,7 +45,9 @@ def _seed_index(tmp_path):
 def test_look_for_words_shows_the_matching_technique_and_concept(tmp_path):
     _seed_index(tmp_path)
     with CoachApp(tmp_path) as app:
-        home = _Page(_get(app.url.rstrip("/") + "/accept"))
+        home_markup = _get(app.url.rstrip("/") + "/accept")
+        home = _Page(home_markup)
+        assert "<details class=\"hop-drawer\" open>" not in home_markup
         assert "not the video root or transcript folder" in home.text.lower()
         form = next(item for item in home.forms if "words" in item["inputs"])
         assert form["method"] == "get"
@@ -74,6 +76,7 @@ def test_look_for_words_shows_the_matching_technique_and_concept(tmp_path):
     assert 'class="look"' in markup
     assert 'class="hop-acc"' in markup
     assert "Queue" in page.text
+    assert "<details class=\"hop-drawer\" open>" not in markup
 
 
 class _Fields(HTMLParser):
