@@ -296,14 +296,14 @@ def test_coach_opens_a_topic_from_build_and_reads_the_memo(tmp_path):
     }
 
 
-def test_design_draft_and_print_do_not_do_their_jobs_yet(tmp_path):
-    """Design, Draft, and Print stay empty: no graph, pack, or print."""
+def test_draft_and_print_do_not_do_their_jobs_yet(tmp_path):
+    """Draft and Print stay empty: no pack and no print. Design is its own tab."""
     seeded = CuratedStore.open(tmp_path)
     topic, underhook, *_rest = _half_guard_fixtures(seeded)
 
     with CoachApp(tmp_path) as app:
         pages = {}
-        for phase in ("design", "draft", "print"):
+        for phase in ("draft", "print"):
             pages[phase] = _Page(
                 _get(
                     app.url.rstrip("/")

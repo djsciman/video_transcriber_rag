@@ -1131,4 +1131,483 @@ def _map_script() -> str:
 """
 
 
+_BUILD_STYLE = """
+<style>
+#add-walk .row-form { display: inline-block; margin: 0 0.25rem 0.25rem 0; }
+#add-walk .row-form button { width: auto; text-align: left; }
+.map-stage {
+  background: #fff; border: 1px solid var(--line); border-radius: 14px;
+  min-height: 22rem; position: relative; overflow: hidden;
+}
+#design-map { width: 100%; height: 28rem; display: block; background: #fff; }
+#design-map, #design-map * { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  #design-map, #design-map * { animation: none; transition: none; }
+}
+.graph-toolbar { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.45rem 0.7rem; }
+.mark-list { list-style: none; padding: 0; margin: 0.6rem 0 0; }
+.mark-list li { margin: 0.2rem 0; }
+[data-mark]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cite { display: block; margin: 0.25rem 0; }
+</style>
+"""
+
+_WALK_HEADING = {
+    "family": "Family",
+    "position": "Position",
+    "occupancy": "Occupancy",
+    "type": "Type of move",
+    "end": "End position",
+    "named move": "Named move",
+}
+
+
+def build_design_panel(app, topic, focus: str = "") -> str:
+    """Design phase inside Build. No Draft packing."""
+    store = app.store
+    session = design_session(store, topic.name, topic.ruleset)
+    return (
+        _BUILD_STYLE
+        + _build_walk(store, session, topic.name, topic.ruleset)
+        + _build_map(store, session, topic.name, topic.ruleset, focus)
+        + _design_graph_script()
+        + "<script>DesignGraph.mount(document);</script>\n"
+    )
+
+
+def apply_build_design(store: CuratedStore, fields: dict[str, list[str]]) -> str:
+    """Record one Design action and return to the Design phase."""
+    from coach_app.topics import open_topic
+
+    name = _field(fields, "name").rstrip(" ")
+    ruleset = _field(fields, "ruleset")
+    topic = open_topic(store, name, ruleset)
+    if topic is None:
+        return "/build"
+    session = design_session(store, topic.name, topic.ruleset)
+    action = _field(fields, "action")
+    focus = ""
+    if action == "edit":
+        session = edit_mark(session, _field(fields, "mark_id"))
+    elif action == "delete":
+        session = delete_mark(session, _field(fields, "mark_id"))
+    elif action == "leave":
+        focus = _field(fields, "mark_id") or session.selected_id
+        session = replace(session, selected_id="")
+    elif action == "citation":
+        session = choose_citation(
+            store, session, _field(fields, "mark_id"), _field(fields, "citation_id")
+        )
+    elif action == "rewind":
+        session = replace(session, walk=_rewound(session.walk, _field(fields, "step")))
+    else:
+        step = walk_step(session)
+        value = _field(fields, step) or _field(fields, "value")
+        if value:
+            session = pick(store, session, value)
+    store.put_design_session(session)
+    query = {"phase": "design", "name": topic.name, "ruleset": topic.ruleset}
+    if focus:
+        query["focus"] = focus
+    return "/build?" + urlencode(query)
+
+
+def _build_walk(store, session, name: str, ruleset: str) -> str:
+    step = walk_step(session)
+    options = []
+    for option in walk_options(store, session):
+        value = str(option)
+        label = html.escape(_option_label(store, step, value))
+        options.append(
+            _build_form(
+                f"{_step_slug(step)}-{value}",
+                name,
+                ruleset,
+                {step: value},
+                label,
+            )
+        )
+    body = "".join(options) or '<p class="hint">No options on this path.</p>'
+    heading = _WALK_HEADING.get(step, step)
+    return (
+        '<section class="panel" id="add-walk">\n'
+        "<h2>Add to the map</h2>\n"
+        f"<h3>{html.escape(heading)}</h3>\n"
+        f"{body}\n"
+        "</section>\n"
+    )
+
+
+def _build_map(store, session, name: str, ruleset: str, focus: str) -> str:
+    payload = _build_payload(store, session, focus)
+    toolbar = (
+        '<div class="graph-toolbar">\n'
+        '<button type="button" id="zoom-out">Zoom −</button>\n'
+        '<button type="button" id="zoom-in">Zoom +</button>\n'
+        '<button type="button" id="recenter">Recenter</button>\n'
+        "</div>\n"
+    )
+    marks = []
+    items = []
+    for index, mark in enumerate(session.marks):
+        x, y = _mark_xy(index)
+        label = _mark_label(store, mark)
+        tab = "0" if focus == mark.id or (not focus and index == 0) else "-1"
+        auto = " autofocus" if focus == mark.id else ""
+        marks.append(
+            f'<g data-mark="{html.escape(mark.id, quote=True)}" '
+            f'data-kind="{html.escape(mark.kind, quote=True)}" role="button" '
+            f'tabindex="{tab}" aria-label="{html.escape(label, quote=True)}"{auto}>'
+            f'<circle cx="{x}" cy="{y}" r="16" fill="#1d4ed8" stroke="#1c1917" stroke-width="2"></circle>'
+            f'<text x="{x + 22}" y="{y}">{html.escape(label)}</text>'
+            "</g>"
+        )
+        items.append(
+            "<li>"
+            f"{html.escape(label)}"
+            + _build_form(
+                f"edit-{mark.id}",
+                name,
+                ruleset,
+                {"action": "edit", "mark_id": mark.id},
+                "Edit",
+            )
+            + _build_form(
+                f"delete-{mark.id}",
+                name,
+                ruleset,
+                {"action": "delete", "mark_id": mark.id},
+                "Delete",
+            )
+            + "</li>"
+        )
+    listed = "".join(items) or '<li class="empty">No marks yet.</li>'
+    return (
+        '<section class="panel" id="map-stage">\n'
+        f'<div class="map-stage" id="map-host">\n{toolbar}'
+        '<svg id="design-map" viewBox="0 0 1200 640" role="group" aria-label="Mental map">'
+        f'<g id="world">{"".join(marks)}</g>'
+        "</svg>\n"
+        f'<script type="application/json" id="design-state">{html.escape(json.dumps(payload), quote=True)}</script>\n'
+        "</div>\n"
+        f'<section id="marks"><ul class="mark-list">{listed}</ul></section>\n'
+        f"{_build_edit(store, session, name, ruleset)}"
+        "</section>\n"
+    )
+
+
+def _build_edit(store, session, name: str, ruleset: str) -> str:
+    mark = next((item for item in session.marks if item.id == session.selected_id), None)
+    if mark is None:
+        return ""
+    title = html.escape(_mark_label(store, mark))
+    cites = ""
+    if mark.kind == "named move":
+        offered = citations_on_mark(store, session, mark.id)
+        chosen = {pair[1] for pair in session.chosen_citations if pair[0] == mark.target}
+        cards = []
+        for citation in offered:
+            label = "Chosen" if citation.id in chosen else "Use citation"
+            cards.append(
+                f'<div class="cite">{html.escape(citation.movement)}'
+                + _build_form(
+                    f"citation-{citation.id}",
+                    name,
+                    ruleset,
+                    {
+                        "action": "citation",
+                        "mark_id": mark.id,
+                        "citation_id": citation.id,
+                    },
+                    label,
+                )
+                + "</div>"
+            )
+        cites = "".join(cards) or '<p class="hint">No linked citations.</p>'
+    leave = _build_form(
+        "leave-edit",
+        name,
+        ruleset,
+        {"action": "leave", "mark_id": mark.id},
+        "Leave edit",
+    )
+    return (
+        '<section class="panel" id="edit-mark">\n'
+        "<h2>Edit</h2>\n"
+        f"<p>{title}</p>\n"
+        f"{cites}\n"
+        f"{leave}\n"
+        "</section>\n"
+    )
+
+
+def _build_payload(store, session, focus: str) -> dict:
+    marks = []
+    for index, mark in enumerate(session.marks):
+        x, y = _mark_xy(index)
+        marks.append(
+            {
+                "id": mark.id,
+                "kind": mark.kind,
+                "target": mark.target,
+                "label": _mark_label(store, mark),
+                "x": x,
+                "y": y,
+            }
+        )
+    return {"marks": marks, "selected_id": session.selected_id, "focus": focus}
+
+
+def _mark_xy(index: int) -> tuple[int, int]:
+    return 80 + (index % 10) * 100, 80 + (index // 10) * 90
+
+
+def _build_form(form_id: str, name: str, ruleset: str, fields: dict[str, str], label: str) -> str:
+    hidden = [
+        f'<input type="hidden" name="name" value="{html.escape(name, quote=True)}">',
+        f'<input type="hidden" name="ruleset" value="{html.escape(ruleset, quote=True)}">',
+        '<input type="hidden" name="phase" value="design">',
+    ]
+    hidden.extend(
+        f'<input type="hidden" name="{html.escape(key, quote=True)}" '
+        f'value="{html.escape(str(val), quote=True)}">'
+        for key, val in fields.items()
+    )
+    return (
+        f'<form id="{html.escape(form_id, quote=True)}" class="row-form" method="post" action="/build">'
+        + "".join(hidden)
+        + f"<button type=\"submit\">{label}</button></form>"
+    )
+
+
+def _design_graph_script() -> str:
+    return """<script id="design-graph">
+var DesignGraph = (function () {
+  function paintGraph(svg, marks) {
+    var doc = svg.ownerDocument;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    for (var i = 0; i < marks.length; i++) {
+      var mark = marks[i];
+      var g = doc.createElementNS("http://www.w3.org/2000/svg", "g");
+      g.setAttribute("data-mark", mark.id);
+      g.setAttribute("data-kind", mark.kind || "");
+      var dot = doc.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("cx", String(mark.x));
+      dot.setAttribute("cy", String(mark.y));
+      dot.setAttribute("r", mark.kind === "occupancy" ? "26" : "16");
+      g.appendChild(dot);
+      var label = doc.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.textContent = mark.label || "";
+      g.appendChild(label);
+      svg.appendChild(g);
+    }
+  }
+
+  function showGraph(svg, marks, reduced) {
+    if (reduced) paintGraph(svg, marks);
+    else paintGraph(svg, marks);
+    return svg;
+  }
+
+  function dragToPointer(mark, point) {
+    return { id: mark.id, kind: mark.kind, label: mark.label, x: point.x, y: point.y };
+  }
+
+  function panToPointer(origin, pointer) {
+    return {
+      x: origin.panX + (pointer.x - origin.pointerX),
+      y: origin.panY + (pointer.y - origin.pointerY)
+    };
+  }
+
+  function zoomStep(zoom, direction) {
+    var next = Math.round((zoom + direction * 0.15) * 100) / 100;
+    if (next < 0.5) return 0.5;
+    if (next > 2.5) return 2.5;
+    return next;
+  }
+
+  function recenterView() {
+    return { panX: 0, panY: 0, zoom: 1 };
+  }
+
+  function worldPoint(clientX, clientY, view) {
+    var z = view.zoom || 1;
+    return {
+      x: (clientX - (view.panX || 0)) / z,
+      y: (clientY - (view.panY || 0)) / z
+    };
+  }
+
+  function neighbor(ids, current, key) {
+    var index = ids.indexOf(current);
+    if (index < 0) index = 0;
+    var delta = 0;
+    if (key === "ArrowRight" || key === "ArrowDown") delta = 1;
+    if (key === "ArrowLeft" || key === "ArrowUp") delta = -1;
+    if (!delta || !ids.length) return current;
+    return ids[(index + delta + ids.length) % ids.length];
+  }
+
+  function onMapKey(event, state) {
+    var ids = state.markIds || [];
+    if (event.key === "Escape" && state.selected) {
+      return { type: "leave", markId: state.selected };
+    }
+    if (event.key.indexOf("Arrow") === 0) {
+      return { type: "focus", markId: neighbor(ids, state.focus, event.key) };
+    }
+    return null;
+  }
+
+  function mount(doc) {
+    var host = doc.getElementById("map-host");
+    var svg = doc.getElementById("design-map");
+    var raw = doc.getElementById("design-state");
+    if (!host || !svg || !raw) return;
+    var state;
+    try { state = JSON.parse(raw.textContent); } catch (err) { return; }
+    var view = {
+      panX: 0, panY: 0, zoom: 1, dragging: null, panning: false,
+      panOrigin: null, moved: false, selected: state.selected_id || "",
+      focus: state.focus || ""
+    };
+    var marks = state.marks || [];
+    var reduced = false;
+    var media = doc.defaultView && doc.defaultView.matchMedia
+      ? doc.defaultView.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+    if (media && media.matches) reduced = true;
+    function worldNode() {
+      return (svg.querySelector && svg.querySelector("#world")) || svg;
+    }
+    function applyPan() {
+      var world = worldNode();
+      if (world && world.setAttribute) {
+        world.setAttribute(
+          "transform",
+          "translate(" + view.panX + " " + view.panY + ") scale(" + view.zoom + ")"
+        );
+      }
+    }
+    showGraph(worldNode(), marks, reduced);
+    applyPan();
+    function markFromTarget(target) {
+      var el = target;
+      while (el && el !== host) {
+        if (el.getAttribute && el.getAttribute("data-mark")) {
+          var id = el.getAttribute("data-mark");
+          for (var i = 0; i < marks.length; i++) if (marks[i].id === id) return marks[i];
+        }
+        el = el.parentNode;
+      }
+      return null;
+    }
+    host.addEventListener("keydown", function (event) {
+      var ids = marks.map(function (mark) { return mark.id; });
+      var decision = onMapKey(event, {
+        selected: view.selected,
+        focus: view.focus || (ids[0] || ""),
+        markIds: ids
+      });
+      if (!decision) return;
+      if (event.preventDefault) event.preventDefault();
+      if (decision.type === "leave") {
+        var leave = doc.getElementById("leave-edit");
+        if (leave) leave.submit();
+        return;
+      }
+      view.focus = decision.markId;
+      var nodes = host.querySelectorAll("[data-mark]");
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i];
+        var on = node.getAttribute("data-mark") === decision.markId;
+        node.setAttribute("tabindex", on ? "0" : "-1");
+        if (on && node.focus) node.focus();
+      }
+    });
+    host.addEventListener("click", function (event) {
+      if (view.moved) { view.moved = false; return; }
+      var mark = markFromTarget(event.target);
+      if (!mark) return;
+      var form = doc.getElementById("edit-" + mark.id);
+      if (form) form.submit();
+    });
+    host.addEventListener("contextmenu", function (event) {
+      var mark = markFromTarget(event.target);
+      if (!mark) return;
+      if (event.preventDefault) event.preventDefault();
+      var form = doc.getElementById("delete-" + mark.id);
+      if (form) form.submit();
+    });
+    svg.addEventListener("pointerdown", function (event) {
+      if (event.button === 2) {
+        view.panning = true;
+        view.panOrigin = {
+          panX: view.panX, panY: view.panY, pointerX: event.clientX, pointerY: event.clientY
+        };
+        return;
+      }
+      var mark = markFromTarget(event.target);
+      if (mark) view.dragging = mark;
+    });
+    svg.addEventListener("pointermove", function (event) {
+      if (view.panning && view.panOrigin) {
+        var pan = panToPointer(view.panOrigin, { x: event.clientX, y: event.clientY });
+        view.panX = pan.x;
+        view.panY = pan.y;
+        view.moved = true;
+        applyPan();
+        return;
+      }
+      if (!view.dragging) return;
+      var point = worldPoint(event.clientX, event.clientY, view);
+      var placed = dragToPointer(view.dragging, point);
+      view.dragging.x = placed.x;
+      view.dragging.y = placed.y;
+      view.moved = true;
+      showGraph(worldNode(), marks, reduced);
+    });
+    svg.addEventListener("pointerup", function () {
+      view.panning = false;
+      view.dragging = null;
+      view.panOrigin = null;
+    });
+    var zoomIn = doc.getElementById("zoom-in");
+    var zoomOut = doc.getElementById("zoom-out");
+    var recenter = doc.getElementById("recenter");
+    if (zoomIn) zoomIn.addEventListener("click", function () {
+      view.zoom = zoomStep(view.zoom, 1);
+      applyPan();
+    });
+    if (zoomOut) zoomOut.addEventListener("click", function () {
+      view.zoom = zoomStep(view.zoom, -1);
+      applyPan();
+    });
+    if (recenter) recenter.addEventListener("click", function () {
+      var home = recenterView();
+      view.panX = home.panX;
+      view.panY = home.panY;
+      view.zoom = home.zoom;
+      applyPan();
+    });
+  }
+
+  return {
+    paintGraph: paintGraph,
+    showGraph: showGraph,
+    dragToPointer: dragToPointer,
+    panToPointer: panToPointer,
+    zoomStep: zoomStep,
+    recenterView: recenterView,
+    worldPoint: worldPoint,
+    neighbor: neighbor,
+    onMapKey: onMapKey,
+    mount: mount
+  };
+})();
+</script>
+"""
+
+
 add_screen(Screen("design", "/design", "Design", get=get_design, post=post_design))
