@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextvars
 import html
 from urllib.parse import urlencode
 
 from coach_app.app import Screen, add_screen, render_shell
-from coach_app.build import DRAFT_COLUMNS, Draft, PackedClass
+from coach_app.build import DRAFT_COLUMNS, BuildAdvisor, Draft, PackedClass, convert, propose
 from coach_app.edit import (
     add_lesson,
     class_cards,
@@ -20,6 +21,10 @@ from coach_app.library import add_lesson_sources, place_lesson, pull_custom
 from coach_app.store import CuratedStore, CustomLesson, Lesson
 from coach_app.ui_design import design_session
 
+_ADVISOR = BuildAdvisor()
+_EMPTY_CONVERT = "The map has no named moves or systems to convert."
+_HOST = contextvars.ContextVar("coach_sheet_host", default=None)
+
 _STYLE = """
 <style>
 .page { max-width: none; width: 100%; }
@@ -31,6 +36,7 @@ _STYLE = """
   overflow: hidden; margin: 0 0 1rem;
 }
 .sheet[data-mode="draft"] .class-card { border-style: dashed; }
+#draft.sheet[data-mode="read"] .class-card { border-style: dashed; }
 .class-card .cut {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem 1rem;
   padding: 0.7rem 1rem; background: #1c1917; color: #fafaf9;
@@ -93,6 +99,47 @@ tr.glued td:first-child { box-shadow: inset 4px 0 0 #fb923c; }
 """
 
 
+def _host() -> dict:
+    return _HOST.get() or {"action": "/sheet", "phase": "", "tabs": "forms"}
+
+
+def _form_action() -> str:
+    return _host().get("action") or "/sheet"
+
+
+def build_draft_panel(app, topic, fields: dict[str, list[str]] | None = None) -> str:
+    """Class-card sheet for the Build Draft phase. Print stays out."""
+    fields = fields or {}
+    store = app.store
+    name, ruleset = topic.name, topic.ruleset
+    mode = _field(fields, "mode")
+    ui = _ui(app, name, ruleset)
+    sheet = current_sheet(store, name, ruleset, mode)
+    if sheet is not None:
+        ui["mode"] = sheet.mode
+        if not ui.get("paragraph"):
+            ui["paragraph"] = getattr(sheet.unit, "paragraph", "") or ""
+    elif mode in {"read", "edit"}:
+        ui["mode"] = mode
+    session = design_session(store, name, ruleset)
+    token = _HOST.set({"action": "/build", "phase": "draft", "tabs": "links"})
+    try:
+        return _STYLE + _sheet_section(store, sheet, ui, name, ruleset, session)
+    finally:
+        _HOST.reset(token)
+
+
+def apply_build_draft(app, fields: dict[str, list[str]]) -> str:
+    """Record one Draft action and return to the Draft phase."""
+    name, ruleset, mode = _apply_actions(app, fields)
+    if not name:
+        return "/build?phase=draft"
+    query = {"phase": "draft", "name": name, "ruleset": ruleset}
+    if mode:
+        query["mode"] = mode
+    return "/build?" + urlencode(query)
+
+
 def current_sheet(store: CuratedStore, name: str, ruleset: str, mode: str = ""):
     wanted = _mode(mode) if mode else ""
     held = store.sheet(name, ruleset)
@@ -127,6 +174,11 @@ def get_sheet(app, fields: dict[str, list[str]] | None = None) -> str:
 
 
 def post_sheet(app, fields: dict[str, list[str]]) -> str:
+    name, ruleset, mode = _apply_actions(app, fields)
+    return _location(name, ruleset, mode)
+
+
+def _apply_actions(app, fields: dict[str, list[str]]) -> tuple[str, str, str]:
     store = app.store
     name, ruleset = _topic(store, fields)
     ui = _ui(app, name, ruleset)
@@ -134,7 +186,11 @@ def post_sheet(app, fields: dict[str, list[str]]) -> str:
     mode = _field(fields, "mode") or ui.get("mode") or "read"
     ui["error"] = ""
     sheet = current_sheet(store, name, ruleset, mode if action == "mode" else "")
-    if action == "mode":
+    if action == "propose":
+        sheet = _propose(store, ui, name, ruleset, _field(fields, "paragraph"))
+    elif action == "convert":
+        sheet = _convert(store, ui, name, ruleset) or sheet
+    elif action == "mode":
         sheet = current_sheet(store, name, ruleset, mode)
     elif action == "purpose" and sheet is not None:
         sheet = _try(ui, lambda: set_purpose(
@@ -177,10 +233,40 @@ def post_sheet(app, fields: dict[str, list[str]]) -> str:
             walk["end"] = _field(fields, "end")
     elif action == "add" and sheet is not None:
         sheet = _try(ui, lambda: _add(store, set_mode(sheet, "edit"), fields))
-    if sheet is not None:
+    if sheet is not None and action not in {"propose", "convert"}:
         store.put_sheet(sheet)
         ui["mode"] = sheet.mode
-    return _location(name, ruleset, ui.get("mode") or "read")
+    elif sheet is not None:
+        ui["mode"] = sheet.mode
+    return name, ruleset, ui.get("mode") or "read"
+
+
+def _propose(store, ui, name, ruleset, paragraph: str):
+    session = design_session(store, name, ruleset)
+    result = propose(store, session, paragraph, _ADVISOR)
+    ui["paragraph"] = result.paragraph
+    ui["convert_reason"] = ""
+    store.put_design_session(result.session)
+    if result.draft is None:
+        return None
+    sheet = open_sheet(store, result.draft, "read")
+    store.put_sheet(sheet)
+    ui["mode"] = "read"
+    return sheet
+
+
+def _convert(store, ui, name, ruleset):
+    session = design_session(store, name, ruleset)
+    result = convert(store, session, _ADVISOR)
+    if result.draft is None:
+        ui["convert_reason"] = _EMPTY_CONVERT
+        return None
+    ui["convert_reason"] = ""
+    store.put_design_session(result.session)
+    sheet = open_sheet(store, result.draft, "read")
+    store.put_sheet(sheet)
+    ui["mode"] = "read"
+    return sheet
 
 
 def _add(store, sheet, fields):
@@ -215,10 +301,21 @@ def _try(ui, op):
 def _sheet_section(store, sheet, ui, name, ruleset, session) -> str:
     mode = (sheet.mode if sheet is not None else ui.get("mode")) or "read"
     error = ui.get("error") or ""
-    reason = f'<p class="reason">{html.escape(error)}</p>\n' if error else ""
+    refused = ui.get("convert_reason") or ""
+    reason = ""
+    if refused:
+        reason += f'<p class="reason" id="convert-reason">{html.escape(refused)}</p>\n'
+    if error:
+        reason += f'<p class="reason">{html.escape(error)}</p>\n'
+    on_build = _host().get("phase") == "draft"
     tabs = _mode_tabs(name, ruleset, mode)
     if sheet is None or not sheet.classes:
-        body = reason + '<p class="empty">No packed classes yet. Propose or convert on Design first.</p>\n'
+        empty = (
+            "No packed classes yet."
+            if on_build
+            else "No packed classes yet. Propose or convert on Design first."
+        )
+        body = reason + f'<p class="empty">{empty}</p>\n'
     else:
         body = reason + "".join(
             _class_card(store, sheet, packed, cards, index, name, ruleset)
@@ -227,22 +324,79 @@ def _sheet_section(store, sheet, ui, name, ruleset, session) -> str:
         if mode == "edit":
             body += _add_panel(store, ui, name, ruleset, session)
     print_href = ""
-    if name and ruleset:
+    if name and ruleset and not on_build:
         print_href = (
             '<p class="sheet-modes">'
             f'<a href="/print?{urlencode({"name": name, "ruleset": ruleset})}">'
             "Print duplex packet</a></p>\n"
         )
+    packing = _pack_forms(name, ruleset, ui) if on_build else ""
+    library = _library_links(name, ruleset) if on_build else ""
+    section_id = "draft" if on_build else "sheet"
+    title = "Draft" if on_build else "Unit sheet"
     return (
-        f'<section class="panel sheet" id="sheet" data-mode="{html.escape(mode, quote=True)}">\n'
-        f'<h2>Unit sheet</h2>\n'
+        f'<section class="panel sheet" id="{section_id}" data-mode="{html.escape(mode, quote=True)}">\n'
+        f"<h2>{title}</h2>\n"
         f'<span class="pill pill-{html.escape(mode)}">{html.escape(mode.title())}</span>\n'
-        f"{print_href}{tabs}{body}"
+        f"{library}{packing}{print_href}{tabs}{body}"
         "</section>\n"
     )
 
 
+def _pack_forms(name, ruleset, ui) -> str:
+    paragraph = html.escape(ui.get("paragraph") or "")
+    hidden = _topic_hidden(name, ruleset)
+    action = _form_action()
+    return (
+        f'<form id="propose-draft" method="post" action="{action}">'
+        f"{hidden}"
+        '<input type="hidden" name="action" value="propose">'
+        '<label for="prompt-text">Unit paragraph</label>'
+        f'<textarea id="prompt-text" name="paragraph">{paragraph}</textarea>'
+        '<button type="submit">Propose canvas and Draft</button>'
+        "</form>\n"
+        f'<form id="convert-draft" method="post" action="{action}">'
+        f"{hidden}"
+        '<input type="hidden" name="action" value="convert">'
+        '<button type="submit">Convert canvas to Draft</button>'
+        "</form>\n"
+    )
+
+
+def _library_links(name, ruleset) -> str:
+    history = "/history"
+    if name and ruleset:
+        history = "/history?" + urlencode({"name": name, "ruleset": ruleset})
+    return (
+        '<p class="library-links">'
+        '<a href="/custom">Custom</a> '
+        f'<a href="{html.escape(history, quote=True)}">Unit history</a>'
+        "</p>\n"
+    )
+
+
 def _mode_tabs(name, ruleset, mode: str) -> str:
+    if _host().get("tabs") == "links":
+        links = []
+        for key, label in (("read", "Read"), ("edit", "Edit")):
+            href = "/build?" + urlencode(
+                {
+                    "phase": "draft",
+                    "name": name,
+                    "ruleset": ruleset,
+                    "mode": key,
+                }
+            )
+            current = ' aria-current="page"' if key == mode else ""
+            links.append(
+                f'<a role="tab" href="{html.escape(href, quote=True)}"{current}>'
+                f"{html.escape(label)}</a>"
+            )
+        return (
+            '<div class="job-tabs" role="tablist" aria-label="Draft modes">\n'
+            + "\n".join(links)
+            + "\n</div>\n"
+        )
     buttons = []
     for key, label in (("read", "Read"), ("edit", "Edit")):
         on = " on" if key == mode else ""
@@ -292,7 +446,7 @@ def _class_card(store, sheet, packed, cards, index: int, name, ruleset) -> str:
     purpose = packed.class_record.purpose
     if mode == "edit":
         purpose_html = (
-            f'<form id="purpose-{index}" class="cut-purpose" method="post" action="/sheet">'
+            f'<form id="purpose-{index}" class="cut-purpose" method="post" action="{_form_action()}">'
             f"{_topic_hidden(name, ruleset)}"
             '<input type="hidden" name="action" value="purpose">'
             f'<input type="hidden" name="class_index" value="{index}">'
@@ -339,7 +493,7 @@ def _success_watch() -> str:
 def _edit_tools(lesson, name, ruleset, class_index: int) -> str:
     return (
         f'<form id="drag-{html.escape(lesson.id, quote=True)}" class="row-form" '
-        'method="post" action="/sheet">'
+        f'method="post" action="{_form_action()}">'
         f"{_topic_hidden(name, ruleset)}"
         '<input type="hidden" name="action" value="drag">'
         f'<input type="hidden" name="lesson_id" value="{html.escape(lesson.id, quote=True)}">'
@@ -435,7 +589,7 @@ def _search_form(name, ruleset, search) -> str:
             f'<label>{html.escape(label)}<input type="text" name="{key}" value="{value}"></label>'
         )
     return (
-        f'<form id="search-library" method="post" action="/sheet">'
+        f'<form id="search-library" method="post" action="{_form_action()}">'
         f"{_topic_hidden(name, ruleset)}"
         '<input type="hidden" name="action" value="search">'
         + "".join(inputs)
@@ -572,7 +726,7 @@ def _add_form(form_id, name, ruleset, fields: dict[str, str], label: str) -> str
     )
     return (
         f'<form id="{html.escape(form_id, quote=True)}" class="row-form add-lesson-form" '
-        'method="post" action="/sheet">'
+        f'method="post" action="{_form_action()}">'
         + "".join(hidden)
         + f'<label>Kind <select name="kind">{kinds}</select></label>'
         '<label>Class <input type="text" name="class_index" value=""></label>'
@@ -669,7 +823,7 @@ def _form(form_id, name, ruleset, fields: dict[str, str], label: str, button_cla
     )
     cls = f' class="{button_class}"' if button_class else ""
     return (
-        f'<form id="{html.escape(form_id, quote=True)}" class="row-form" method="post" action="/sheet">'
+        f'<form id="{html.escape(form_id, quote=True)}" class="row-form" method="post" action="{_form_action()}">'
         + "".join(hidden)
         + f'<button type="submit"{cls}>{label}</button>'
         "</form>"
@@ -677,9 +831,16 @@ def _form(form_id, name, ruleset, fields: dict[str, str], label: str, button_cla
 
 
 def _topic_hidden(name: str, ruleset: str) -> str:
+    phase = _host().get("phase") or ""
+    phase_html = ""
+    if phase:
+        phase_html = (
+            f'<input type="hidden" name="phase" value="{html.escape(phase, quote=True)}">'
+        )
     return (
         f'<input type="hidden" name="name" value="{html.escape(name, quote=True)}">'
         f'<input type="hidden" name="ruleset" value="{html.escape(ruleset, quote=True)}">'
+        f"{phase_html}"
     )
 
 
