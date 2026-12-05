@@ -26,7 +26,7 @@ _PHASES = (
     ("print", "Print"),
 )
 
-_PHASE_KEYS = """
+_PHASE_TAB_KEY_SCRIPT = """
 <script>
 (function () {
   var list = document.querySelector('[aria-label="Build phases"]');
@@ -92,7 +92,7 @@ def _phase_tabs(selected: str, name: str = "", ruleset: str = "") -> str:
         '<div class="job-tabs" role="tablist" aria-label="Build phases">\n'
         + "\n".join(links)
         + "\n</div>\n"
-        + _PHASE_KEYS
+        + _PHASE_TAB_KEY_SCRIPT
     )
 
 

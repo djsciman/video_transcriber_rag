@@ -320,6 +320,26 @@ def test_kind_filter_rejects_unknown_value():
         index.sentence_find(TYPED_SENTENCE, kind="moves")
 
 
+def test_sentence_find_without_hops_or_keywords_does_not_rank_every_row():
+    """No hop and no keyword band. Do not fall back to ranking every row."""
+    calls = {"n": 0}
+
+    def embed(text: str) -> list[float]:
+        calls["n"] += 1
+        return [1.0, 0.0]
+
+    def chat(_sentence: str) -> dict:
+        return {"find_string": FIND_STRING, "keywords": []}
+
+    index = ExtractedIndex(embedder=embed, chat=chat)
+    index.ingest_chapter(_volume(), _reshoot_chapter())
+    index.ingest_chapter(_volume(), _process_chapter())
+    index.ingest_chapter(_volume(), _introduction_chapter())
+    calls["n"] = 0
+    assert index.sentence_find(TYPED_SENTENCE) == ()
+    assert calls["n"] == 0
+
+
 # Floor corpus is about 21322 rows. This many rows makes a full-index rank miss 2s
 # on a machine faster than the Intel i7-7700, so the budget does not require that CPU.
 _FULL_RANK_TECHNIQUES = 5207

@@ -91,7 +91,7 @@ def catalog_browser(app, hidden: dict[str, str] | None = None) -> str:
         + _ends_panel(ends, walk, target)
         + _leaves_panel(leaves, walk)
         + "</div>\n"
-        + _NODE_KEYS
+        + _FINDER_NODE_KEY_SCRIPT
         + "</div>\n"
         + _systems_panel(store, systems)
         + _uncategorized_panel(uncategorized)
@@ -251,7 +251,7 @@ def _named_moves(store: CuratedStore, start: str, type_of_move: str, end: str):
     )
 
 
-_NODE_KEYS = """
+_FINDER_NODE_KEY_SCRIPT = """
 <script>
 (function () {
   var tree = document.getElementById("catalog-tree");

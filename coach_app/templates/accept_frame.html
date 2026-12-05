@@ -1,0 +1,16 @@
+<div class="accept-frame">
+<section class="{{ section_class }}" id="accept-queue"{% if dimmed %} inert{% endif %}>
+<h2>Accept</h2>
+{% if hint %}<p class="next-step">You can Curate this row.</p>
+{% endif %}
+<form method="get" action="/accept" hx-get="/accept" hx-target="#find-list" hx-swap="outerHTML" hx-push-url="true">
+<label for="words">Look for</label>
+<input id="words" name="words" type="text" value="{{ words }}">
+<button type="submit" name="find" value="words">Words</button>
+<button type="submit" name="find" value="sentence">Sentence</button>
+<button class="find" type="submit" name="find" value="words">Find</button>
+</form>
+{{ find_list|safe }}
+</section>
+{{ window|safe }}
+</div>

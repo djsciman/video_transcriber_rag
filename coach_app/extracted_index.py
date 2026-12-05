@@ -401,8 +401,6 @@ class ExtractedIndex:
     def add_unreviewed_technique(self, row: ExtractedRow) -> ExtractedRow:
         """Insert a blank unreviewed technique in this row's chapter."""
         current = self._load_sql(row)
-        if current["kind"] != "technique":
-            raise ValueError("Add technique starts from a technique")
         found = self._conn.execute(
             """
             SELECT COALESCE(MAX(array_index), -1) FROM extract
@@ -444,6 +442,54 @@ class ExtractedIndex:
                 current["chapter_title"],
                 current["chapter_start"],
                 "technique",
+                array_index,
+            ),
+        )
+        return created[0]
+
+    def add_unreviewed_concept(self, row: ExtractedRow) -> ExtractedRow:
+        """Insert a blank unreviewed concept in this row's chapter."""
+        current = self._load_sql(row)
+        found = self._conn.execute(
+            """
+            SELECT COALESCE(MAX(array_index), -1) FROM extract
+            WHERE video_file = ? AND chapter_title = ? AND chapter_start = ?
+              AND kind = 'concept'
+            """,
+            (
+                current["video_file"],
+                current["chapter_title"],
+                current["chapter_start"],
+            ),
+        ).fetchone()
+        array_index = int(found[0]) + 1
+        self._upsert(
+            video_file=current["video_file"],
+            chapter_title=current["chapter_title"],
+            chapter_start=current["chapter_start"],
+            kind="concept",
+            array_index=array_index,
+            status="unreviewed",
+            unique_identifier="",
+            hops={field: "" for field in HOP_FIELDS},
+            technique_steps="",
+            main_ideas="",
+            concept="",
+            instructor=current["instructor"],
+            instructional=current["instructional"],
+            extract={},
+            transcript_folder=current["transcript_folder"],
+            corpus_json_path=current["corpus_json_path"],
+            embedding=self._embedding_blob(""),
+        )
+        created = self._query_rows(
+            "video_file = ? AND chapter_title = ? AND chapter_start = ?"
+            " AND kind = ? AND array_index = ?",
+            (
+                current["video_file"],
+                current["chapter_title"],
+                current["chapter_start"],
+                "concept",
                 array_index,
             ),
         )
@@ -524,6 +570,8 @@ class ExtractedIndex:
         if parsed is None:
             return ()
         hops, keywords, find_string = parsed
+        if not hops and not keywords:
+            return ()
         query = self.embed_query(find_string)
         walk_hops = {
             field: value

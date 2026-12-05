@@ -41,7 +41,12 @@ def _seed(tmp_path):
     index.ingest_chapter(_volume(), payload["chapters"][0], corpus_json_path=corpus)
     index.close()
     set_extracted_index_path(location)
-    set_video_root(tmp_path)
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    set_video_root(videos)
+    from coach_app.settings import set_transcript_folder
+
+    set_transcript_folder(tmp_path)
     return location, corpus
 
 
@@ -73,7 +78,8 @@ def _queue_labels(base: str, words: str) -> list[str]:
     ]
 
 
-def test_accept_concept_writes_back_or_leaves_the_corpus_slot(tmp_path):
+def test_accept_concept_writes_back_or_leaves_the_corpus_slot(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_APP_SETTINGS_PATH", str(tmp_path / "settings.json"))
     location, corpus = _seed(tmp_path)
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")

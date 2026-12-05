@@ -1,0 +1,13 @@
+<div id="find-list" x-data="{ q: '' }">
+<label class="shown-filter">Filter shown rows
+<input type="search" x-model="q" aria-label="Filter shown rows">
+</label>
+{% if empty_message %}
+<p class="empty">{{ empty_message }}</p>
+{% endif %}
+<ul class="queue">
+{% for row in rows %}
+<li x-show="!q || $el.textContent.toLowerCase().indexOf(q.toLowerCase()) !== -1"><a id="{{ row.opener }}" href="{{ row.href }}">{{ row.label }}</a></li>
+{% endfor %}
+</ul>
+</div>

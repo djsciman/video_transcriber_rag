@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>{{ css|safe }}</style>
+<script src="/static/htmx.min.js"></script>
+<script defer src="/static/alpine.min.js"></script>
+</head>
+<body>
+<script>{{ leave_script|safe }}</script>
+<div class="page">
+<header>
+<h1>Advising</h1>
+<p class="meta">Coach-only. Students never use this application.</p>
+<div class="job-bar">
+<div class="job-tabs" role="tablist" aria-label="Jobs">
+{% for tab in tabs %}
+<a role="tab" href="{{ tab.path }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }}</a>
+{% endfor %}
+</div>
+<button type="button" class="settings-button" popovertarget="settings-panel">Settings</button>
+</div>
+</header>
+<main>{{ body|safe }}</main>
+<div id="settings-panel" popover>
+<h2>Settings</h2>
+<p class="helper">Video root, transcript folder, and extracted-index path.</p>
+<form method="post" action="/settings">
+<label for="video_root">Video root</label>
+<input id="video_root" name="video_root" type="text" value="{{ video_root }}">
+<label for="transcript_folder">Transcript folder</label>
+<input id="transcript_folder" name="transcript_folder" type="text" value="{{ transcript_folder }}">
+<label for="extracted_index">Extracted-index path</label>
+<input id="extracted_index" name="extracted_index" type="text" value="{{ extracted_index }}">
+<button type="submit">Save</button>
+</form>
+</div>
+</div>
+</body>
+</html>

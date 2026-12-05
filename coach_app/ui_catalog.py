@@ -53,43 +53,6 @@ _REASONS = {
     "fixed-list": FIXED_LISTS,
     "needs-hop-name": "A hop catalog value needs a name.",
 }
-_SLIDE = """
-(function () {
-  var form = document.querySelector(".sitting");
-  if (!form) return;
-  function reduced() {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
-  function leaveThen(run) {
-    var panel = document.querySelector(".detail-window");
-    if (!panel || reduced()) {
-      run();
-      return;
-    }
-    panel.classList.remove("is-open");
-    panel.classList.remove("is-settled");
-    panel.classList.add("is-leaving");
-    window.setTimeout(run, 220);
-  }
-  document.addEventListener("keydown", function (event) {
-    if (event.key !== "Escape") return;
-    var href = form.getAttribute("data-return");
-    if (!href) return;
-    event.preventDefault();
-    leaveThen(function () { window.location.assign(href); });
-  });
-  form.addEventListener("submit", function (event) {
-    var submitter = event.submitter;
-    if (!submitter || !submitter.hasAttribute("data-leave")) return;
-    if (form.getAttribute("data-leaving") === "1" || reduced()) return;
-    event.preventDefault();
-    form.setAttribute("data-leaving", "1");
-    leaveThen(function () { form.requestSubmit(submitter); });
-  });
-})();
-"""
-
-
 def editor_of(fields: dict[str, list[str]]) -> str:
     editor = _text(fields, "editor")
     if editor in {"systems", "catalog"}:
@@ -162,12 +125,9 @@ def render_window(app, fields, *, page_path: str, default_return: str) -> str:
         if index is not None:
             index.close()
     state = "is-settled" if _text(fields, "settled") == "1" else "is-open"
-    return (
-        f'<aside class="detail-window {state}" role="dialog" aria-labelledby="sitting-title">\n'
-        f"{body}"
-        "</aside>\n"
-        f"<script>{_SLIDE}</script>\n"
-    )
+    from flask import render_template
+
+    return render_template("catalog_window.html", state=state, body=body)
 
 
 def _systems_body(app, fields, page_path: str, index) -> str:

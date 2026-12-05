@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import html
 import inspect
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
-from flask import Flask, redirect, request
+from flask import Flask, redirect, render_template, request
 from werkzeug.serving import make_server
 
 from coach_app.settings import (
@@ -19,10 +18,12 @@ from coach_app.settings import (
     transcript_folder as saved_transcript_folder,
     video_root as saved_video_root,
 )
+from coach_app.leave_script import LEAVE_SCRIPT
 from coach_app.store import CuratedStore
 
 DEFAULT_LOCATION = Path.cwd() / "curated-store"
-_CSS = (Path(__file__).with_name("shell.css")).read_text(encoding="utf-8")
+_PACKAGE = Path(__file__).resolve().parent
+_CSS = (_PACKAGE / "shell.css").read_text(encoding="utf-8")
 
 
 @dataclass(frozen=True)
@@ -61,75 +62,39 @@ _JOBS = (
 
 
 def render_shell(*, title: str, current: str, body: str) -> str:
-    tabs = []
-    for name, path, label in _JOBS:
-        current_attr = ' aria-current="page"' if name == current else ""
-        tabs.append(
-            f'<a role="tab" href="{html.escape(path, quote=True)}"{current_attr}>'
-            f"{html.escape(label)}</a>"
-        )
-    return (
-        "<!DOCTYPE html>\n"
-        '<html lang="en">\n'
-        "<head>\n"
-        '<meta charset="utf-8">\n'
-        f"<title>{html.escape(title)}</title>\n"
-        f"<style>{_CSS}</style>\n"
-        "</head>\n"
-        "<body>\n"
-        '<div class="page">\n'
-        "<header>\n"
-        "<h1>Advising</h1>\n"
-        '<p class="meta">Coach-only. Students never use this application.</p>\n'
-        '<div class="job-bar">\n'
-        '<div class="job-tabs" role="tablist" aria-label="Jobs">\n'
-        + "\n".join(tabs)
-        + "\n</div>\n"
-        '<button type="button" class="settings-button" popovertarget="settings-panel">Settings</button>\n'
-        "</div>\n"
-        "</header>\n"
-        f"<main>{body}</main>\n"
-        f"{_settings_panel()}\n"
-        "</div>\n"
-        "</body>\n"
-        "</html>\n"
+    tabs = [
+        {"path": path, "label": label, "current": name == current}
+        for name, path, label in _JOBS
+    ]
+    return render_template(
+        "shell.html",
+        title=title,
+        css=_CSS,
+        tabs=tabs,
+        body=body,
+        leave_script=LEAVE_SCRIPT,
+        video_root=saved_video_root() or "",
+        transcript_folder=saved_transcript_folder() or "",
+        extracted_index=_extracted_index_value(),
     )
 
 
 def render_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
     from coach_app.ui_accept import accept_body
 
-    return render_shell(
-        title="Accept",
-        current="accept",
-        body=accept_body(fields, embedder=app.embedder, chat=app.chat),
+    partial = request.headers.get("HX-Request", "").lower() == "true"
+    body = accept_body(
+        fields, embedder=app.embedder, chat=app.chat, partial=partial
     )
+    if partial:
+        return body
+    return render_shell(title="Accept", current="accept", body=body)
 
 
 def post_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
     from coach_app.ui_accept import post_accept as write_accept
 
     return write_accept(fields, embedder=app.embedder, chat=app.chat)
-
-
-def _settings_panel() -> str:
-    root = saved_video_root() or ""
-    folder = saved_transcript_folder() or ""
-    return (
-        '<div id="settings-panel" popover>\n'
-        "<h2>Settings</h2>\n"
-        '<p class="helper">Video root, transcript folder, and extracted-index path.</p>\n'
-        '<form method="post" action="/settings">\n'
-        '<label for="video_root">Video root</label>\n'
-        f'<input id="video_root" name="video_root" type="text" value="{html.escape(root, quote=True)}">\n'
-        '<label for="transcript_folder">Transcript folder</label>\n'
-        f'<input id="transcript_folder" name="transcript_folder" type="text" value="{html.escape(folder, quote=True)}">\n'
-        '<label for="extracted_index">Extracted-index path</label>\n'
-        f'<input id="extracted_index" name="extracted_index" type="text" value="{html.escape(_extracted_index_value(), quote=True)}">\n'
-        '<button type="submit">Save</button>\n'
-        "</form>\n"
-        "</div>\n"
-    )
 
 
 def save_settings(store: CuratedStore, fields: dict[str, list[str]]) -> str:
@@ -274,7 +239,12 @@ def make_coach_server(flask_app: Flask, host: str, port: int):
 
 
 def _flask_app(coach: CoachApp) -> Flask:
-    flask_app = Flask("coach_app")
+    flask_app = Flask(
+        "coach_app",
+        template_folder=str(_PACKAGE / "templates"),
+        static_folder=str(_PACKAGE / "static"),
+        static_url_path="/static",
+    )
     flask_app.debug = False
     flask_app.config["DEBUG"] = False
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
