@@ -14,6 +14,7 @@ from coach_app.extracted_index import ExtractedIndex
 from coach_app.settings import extracted_index_path
 from coach_app.statements import StatementDrafter, propose_statements
 from coach_app.store import Citation, CuratedStore, Showing
+from coach_app.ui_catalog import editor_of, post_catalog, render_window
 from coach_app.topics import OTHER_RULESET_CAVEAT, mark_other_ruleset_showing
 
 _STYLE = """
@@ -578,13 +579,7 @@ _SITTING_SCRIPT = """
 
 
 def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
-    section = _text(fields, "section")
-    if section == "systems":
-        body = _section_tabs("systems") + '<section class="panel"><h2>Systems</h2></section>'
-        return render_shell(title="Curate", current="curate", body=body)
-    if section == "catalog":
-        body = _section_tabs("catalog") + '<section class="panel"><h2>Hop catalog</h2></section>'
-        return render_shell(title="Curate", current="curate", body=body)
+    editor = editor_of(fields)
     index = _open_index(app)
     try:
         rows = _matching_rows(index, fields) if index is not None else ()
@@ -594,20 +589,41 @@ def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
     finally:
         if index is not None:
             index.close()
-    queue = _queue_section(app.store, fields, rows, sitting=sitting, banner=banner, choices=choices)
-    window = _window(app.store, fields, sitting)
+    covered = sitting is not None or bool(editor)
+    queue = _queue_section(
+        app.store,
+        fields,
+        rows,
+        sitting=sitting,
+        banner=banner,
+        choices=choices,
+        covered=covered,
+    )
+    if editor:
+        window = render_window(
+            app, fields, page_path="/curate", default_return="/curate"
+        )
+        script = ""
+    else:
+        window = _window(app.store, fields, sitting)
+        script = f"<script>{_SITTING_SCRIPT}</script>\n"
     body = (
-        _section_tabs("techniques")
+        _section_tabs(editor or "techniques")
         + '<div class="accept-frame">\n'
         + queue
         + window
-        + f"<script>{_SITTING_SCRIPT}</script>\n"
+        + script
         + "</div>\n"
     )
     return render_shell(title="Curate", current="curate", body=body)
 
 
 def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
+    catalog = post_catalog(
+        app, fields, page_path="/curate", default_return="/curate"
+    )
+    if catalog is not None:
+        return catalog
     action = _text(fields, "action")
     if action == "remove":
         citation_id = _text(fields, "citation_id")
@@ -660,8 +676,8 @@ def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
 def _section_tabs(current: str) -> str:
     items = (
         ("techniques", "/curate", "Techniques/Concepts"),
-        ("systems", "/curate?section=systems", "Systems"),
-        ("catalog", "/curate?section=catalog", "Hop catalog"),
+        ("systems", "/curate?editor=systems&return_to=/curate", "Systems"),
+        ("catalog", "/curate?editor=catalog&return_to=/curate", "Hop catalog"),
     )
     links = []
     for key, href, label in items:
@@ -676,9 +692,10 @@ def _section_tabs(current: str) -> str:
     )
 
 
-def _queue_section(store, fields, rows, *, sitting, banner, choices) -> str:
-    classes = "panel sheet-behind" if sitting is not None else "panel"
-    inert = " inert" if sitting is not None else ""
+def _queue_section(store, fields, rows, *, sitting, banner, choices, covered=False) -> str:
+    dimmed = covered or sitting is not None
+    classes = "panel sheet-behind" if dimmed else "panel"
+    inert = " inert" if dimmed else ""
     banner_html = ""
     if banner:
         citation_id = _text(fields, "curated")

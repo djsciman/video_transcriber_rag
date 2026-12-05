@@ -10,6 +10,7 @@ from coach_app.briefing import brief_topic
 from coach_app.store import CuratedStore, Topic
 from coach_app.topics import open_topic, remove_topic
 from coach_app.ui_briefing import _STYLE, _advisor, _memo
+from coach_app.ui_catalog import editor_of, post_catalog, render_window
 from coach_app.ui_finder import catalog_browser
 from coach_app.ui_topics import _ensure_unit
 
@@ -136,27 +137,75 @@ def _phase_panel(app, topic: Topic, phase: str) -> str:
     return f'<section id="{html.escape(phase, quote=True)}"></section>\n'
 
 
+def _catalog_links(phase: str, name: str, ruleset: str) -> str:
+    systems = _editor_href(phase, name, ruleset, "systems")
+    catalog = _editor_href(phase, name, ruleset, "catalog")
+    return (
+        '<p class="catalog-open">\n'
+        f'<a href="{html.escape(systems, quote=True)}">Systems</a>\n'
+        f'<a href="{html.escape(catalog, quote=True)}">Hop catalog</a>\n'
+        "</p>\n"
+    )
+
+
+def _editor_href(phase: str, name: str, ruleset: str, editor: str) -> str:
+    return_to = _phase_href(phase, name, ruleset)
+    query = {"phase": phase, "editor": editor, "return_to": return_to}
+    if name:
+        query["name"] = name
+        query["ruleset"] = ruleset
+    return "/build?" + urlencode(query)
+
+
 def render_build(app, fields: dict[str, list[str]]) -> str:
     store = app.store
     phase = _selected_phase(fields)
     topic = store.topic(_first(fields, "name"), _first(fields, "ruleset"))
+    name = topic.name if topic is not None else ""
+    ruleset = topic.ruleset if topic is not None else ""
     if topic is None:
         tabs = _phase_tabs(phase)
-        panel = _open_form()
+        panel = _open_form() + _catalog_links(phase, "", "")
     else:
         tabs = _phase_tabs(phase, topic.name, topic.ruleset)
-        panel = _topic_identity(topic) + _phase_panel(app, topic, phase)
+        panel = (
+            _topic_identity(topic)
+            + _phase_panel(app, topic, phase)
+            + _catalog_links(phase, topic.name, topic.ruleset)
+        )
+    editor = editor_of(fields)
+    window = ""
+    classes = "panel"
+    inert = ""
+    if editor:
+        classes = "panel sheet-behind"
+        inert = " inert"
+        window = render_window(
+            app,
+            fields,
+            page_path="/build",
+            default_return=_phase_href(phase, name, ruleset),
+        )
     body = (
         '<section class="panel">\n'
         "<h2>Build a unit</h2>\n"
         f"{tabs}"
+        '<div class="accept-frame">\n'
+        f'<section class="{classes}" id="job-sheet"{inert}>\n'
         f"{panel}"
+        "</section>\n"
+        f"{window}"
+        "</div>\n"
         "</section>\n"
     )
     return render_shell(title="Build a unit", current="build", body=body)
 
 
-def submit_build(store: CuratedStore, fields: dict[str, list[str]]) -> str:
+def submit_build(app, fields: dict[str, list[str]]) -> str:
+    catalog = post_catalog(app, fields, page_path="/build", default_return="/build")
+    if catalog is not None:
+        return catalog
+    store = app.store
     name = _first(fields, "name")
     ruleset = _first(fields, "ruleset")
     if _first(fields, "remove"):
