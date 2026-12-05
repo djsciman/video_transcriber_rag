@@ -77,7 +77,8 @@ def test_curate_job_is_the_technique_queue(tmp_path):
     with CoachApp(tmp_path) as app:
         base = app.url.rstrip("/")
         home = _Page(_get(app.url))
-        page = _Page(_get(base + "/curate"))
+        markup = _get(base + "/curate")
+        page = _Page(markup)
         try:
             _get(base + "/curate/volume")
         except HTTPError as error:
@@ -89,6 +90,14 @@ def test_curate_job_is_the_technique_queue(tmp_path):
     assert "Techniques/Concepts" in page.text
     assert "Pick a volume" not in page.text
     assert "PROTOTYPE" not in page.text
+    assert 'class="find-well"' in markup
+    assert 'class="look"' in markup
+    assert 'class="filter-bar"' in markup
+    assert 'class="hop-drawer"' in markup
+    assert '<ul class="queue">' in markup
+    assert "Queue" in page.text
+    assert "Coach-authored" in page.text
+    assert "New technique" in page.text
     assert status == 404
     store = CuratedStore.open(tmp_path)
     assert store.citations() == ()

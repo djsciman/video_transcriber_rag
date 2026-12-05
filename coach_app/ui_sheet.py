@@ -30,7 +30,7 @@ _STYLE = """
 .page { max-width: none; width: 100%; }
 .mode-tabs { display: flex; gap: 0.35rem; margin: 0 0 0.7rem; }
 .mode-tabs .row-form { margin: 0; }
-.mode-tabs button.on { background: #1c1917; color: #fff; }
+.mode-tabs button.on { background: var(--inner-bg); color: var(--inner-ink); }
 .class-card {
   background: var(--paper); border: 2px solid var(--line); border-radius: 14px;
   overflow: hidden; margin: 0 0 1rem;

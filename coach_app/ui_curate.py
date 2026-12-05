@@ -747,7 +747,6 @@ def _queue_section(store, fields, rows, *, detail, banner, choices) -> str:
         )
     return (
         f'<section class="{classes}" id="curate-queue"{inert}>\n'
-        "<h2>Techniques/Concepts</h2>\n"
         f"{_find_form(fields)}\n"
         f"{_filter_row(fields, choices)}\n"
         f"{banner_html}"
@@ -759,15 +758,28 @@ def _queue_section(store, fields, rows, *, detail, banner, choices) -> str:
 
 def _find_form(fields) -> str:
     find = _text(fields, "find")
+    mode = _text(fields, "find_mode") or "words"
+    placeholder = (
+        "A sentence, such as Marcelo butterfly sweep"
+        if mode == "sentence"
+        else "Words in the name, steps, concept, instructor…"
+    )
+    words_on = ' class="active" aria-pressed="true"' if mode != "sentence" else ' aria-pressed="false"'
+    sentence_on = ' class="active" aria-pressed="true"' if mode == "sentence" else ' aria-pressed="false"'
     return (
         '<form class="find-well" method="get" action="/curate" '
         'hx-get="/curate" hx-target="#find-list" hx-swap="outerHTML" hx-push-url="true">\n'
         '<h2 class="find-title">Find</h2>\n'
-        f'<input id="find" name="find" type="search" aria-label="Find" value="{escape(find, quote=True)}">\n'
+        '<div class="look">\n'
+        f'<input id="find" name="find" type="search" aria-label="Find" '
+        f'placeholder="{escape(placeholder, quote=True)}" value="{escape(find, quote=True)}">\n'
+        '<div class="modes" role="group" aria-label="Find">\n'
+        f'<button type="submit" name="find_mode" value="words"{words_on}>Words</button>\n'
+        f'<button type="submit" name="find_mode" value="sentence"{sentence_on}>Sentence</button>\n'
+        "</div>\n"
+        f'<button class="find" type="submit" name="find_mode" value="{escape(mode, quote=True)}">Find</button>\n'
+        "</div>\n"
         f"{_hiddens(fields, ('show', 'status') + tuple(key for key, _attr, _label in _HOP_FIELDS) + ('volume',))}\n"
-        '<button type="submit" name="find_mode" value="words">Words</button>\n'
-        '<button type="submit" name="find_mode" value="sentence">Sentence</button>\n'
-        '<button class="find" type="submit" name="find_mode" value="words">Find</button>\n'
         "</form>\n"
     )
 
@@ -776,16 +788,18 @@ def _filter_row(fields, choices) -> str:
     show = _text(fields, "show") or "all"
     status = _text(fields, "status") or "all"
     return (
-        '<div class="filter-row">\n'
-        "<div><p>Show</p>"
+        '<div class="filter-bar">\n'
+        '<div class="filter-group"><p class="filter-label">Show</p>'
+        '<div class="seg">'
         + _filter_link(fields, "All", show="all", on=show == "all")
         + _filter_link(fields, "Techniques", show="techniques", on=show == "techniques")
         + _filter_link(fields, "Concepts", show="concepts", on=show == "concepts")
-        + "</div>\n"
-        "<div><p>Status</p>"
+        + "</div></div>\n"
+        '<div class="filter-group"><p class="filter-label">Status</p>'
+        '<div class="seg">'
         + _filter_link(fields, "All", status="all", on=status == "all")
         + _filter_link(fields, "Unreviewed", status="unreviewed", on=status == "unreviewed")
-        + "</div>\n"
+        + "</div></div>\n"
         f"{_chips(fields)}\n"
         f"{_advanced(fields, choices)}\n"
         "</div>\n"
@@ -833,7 +847,8 @@ def _chips(fields) -> str:
                 },
             )
             chips.append(
-                f'<a href="{escape(href, quote=True)}">{escape(label)}: {escape(value)}</a>'
+                f'<a class="chip-x" href="{escape(href, quote=True)}">'
+                f"{escape(label)}: {escape(value)} ×</a>"
             )
     return '<div class="hop-chips">' + "".join(chips) + "</div>"
 
@@ -848,7 +863,7 @@ def _advanced(fields, choices) -> str:
         )
     hidden = _hiddens(fields, ("find", "find_mode", "show", "status"))
     return (
-        '<details id="advanced-search">\n'
+        '<details id="advanced-search" class="hop-drawer">\n'
         "<summary>Advanced Search</summary>\n"
         '<form method="get" action="/curate">\n'
         f"{hidden}\n"
@@ -882,11 +897,28 @@ def _queue(fields, rows) -> str:
             label = row.concept or "Concept"
         else:
             label = row.named_move or row.chapter_title or "Technique"
+        instructor = getattr(row, "instructor", "") or ""
+        chapter = getattr(row, "chapter_title", "") or ""
+        meta = " · ".join(part for part in (instructor, chapter) if part)
         payload.append(
-            {"opener": opener_id(row), "href": _row_href(fields, row), "label": label}
+            {
+                "opener": opener_id(row),
+                "href": _row_href(fields, row),
+                "label": label,
+                "kind": row.kind,
+                "status": row.status or "unreviewed",
+                "ruleset": getattr(row, "ruleset", "") or "",
+                "meta": meta,
+            }
         )
-    empty = "" if rows else "No matching techniques or concepts."
-    return render_template("find_list.html", rows=payload, empty_message=empty)
+    empty = "" if rows else "No matching techniques or concepts. Clear hops or look for something else."
+    return render_template(
+        "curate_queue.html",
+        rows=payload[:40],
+        empty_message=empty,
+        queue_count=len(payload),
+        queue_capped=len(payload) > 40,
+    )
 
 
 def _window(app, fields, row) -> str:
@@ -1020,15 +1052,25 @@ def _placement(store, fields, row) -> str:
     if chosen is not None and chosen.kind == "named move":
         chosen_html = f'<p class="chosen-line">{escape(chosen.name)}</p>\n'
     hidden = _hiddens(fields, _FILTERS + _IDENTITY + ("settled", "authored"))
+    kicker = (
+        "Coach-authored"
+        if not getattr(row, "unique_identifier", None)
+        else "Technique · Accepted"
+    )
     return (
         f'<form class="sitting" method="post" action="/curate" data-return="{back}">\n'
         '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
+        f'<p class="kicker">{kicker}</p>\n'
         f'<h2 id="sitting-title">{escape(row.named_move or "Technique")}</h2>\n'
-        f"<p>{escape(row.technique_steps)}</p>\n"
+        f'<p class="statement">{escape(row.technique_steps)}</p>\n'
+        '<section class="place">\n'
+        "<h3>Where this goes</h3>\n"
+        '<p class="hint">Link one named move, or leave empty to keep it off lessons.</p>\n'
         '<p class="field-name">Named move</p>\n'
         f"{chosen_html}"
         f'<div class="suggest-row">{suggestion_html}</div>\n'
         f'<input type="hidden" name="named_move_id" value="{escape(chosen_id, quote=True)}">\n'
+        "</section>\n"
         '<label for="coach_notes">Notes</label>\n'
         f'<textarea id="coach_notes" name="coach_notes">{escape(_raw(fields, "coach_notes"))}</textarea>\n'
         f"{hidden}"
@@ -1123,17 +1165,27 @@ def _concept_placement(store, fields, row) -> str:
     return (
         f'<form class="sitting" method="post" action="/curate" data-return="{back}">\n'
         '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
+        '<p class="kicker">Concept · Accepted</p>\n'
         f'<h2 id="sitting-title">{escape(row.concept or "Concept")}</h2>\n'
-        f"<p>{escape(row.concept)}</p>\n"
+        f'<p class="statement">{escape(row.concept)}</p>\n'
+        '<section class="place">\n'
+        "<h3>Where this goes</h3>\n"
         '<p class="hint">Link one named move, or add a system. '
         "Leave both empty to keep it off lessons.</p>\n"
+        '<div class="place-grid">\n'
+        "<div>\n"
         '<p class="field-name">Named move</p>\n'
         f"{chosen_html}"
         f'<div class="suggest-row">{suggestion_html}</div>\n'
         f'<input type="hidden" name="named_move_id" value="{escape(chosen_id, quote=True)}">\n'
+        "</div>\n"
+        "<div>\n"
         '<p class="field-name">System</p>\n'
         f"{_system_rows(store, fields)}\n"
         '<button type="submit" name="action" value="new_system" data-leave>New system</button>\n'
+        "</div>\n"
+        "</div>\n"
+        "</section>\n"
         '<label for="coach_notes">Notes</label>\n'
         f'<textarea id="coach_notes" name="coach_notes">{escape(_raw(fields, "coach_notes"))}</textarea>\n'
         f"{hidden}\n"
@@ -1511,7 +1563,7 @@ def _authored_block(store, fields) -> str:
             **_cleared_row(),
         )
         items.append(
-            "<li>"
+            '<li class="queue-row">'
             f'<a href="{escape(href, quote=True)}">{escape(citation.movement)}</a>'
             f' <span class="meta">{escape(_authored_home(store, citation))}</span>'
             "</li>"
@@ -1572,6 +1624,8 @@ def _authored_row(citation: Citation):
         start_occupancy=citation.start_occupancy,
         start_position=citation.start_position,
         move_type=citation.move_type,
+        unique_identifier=citation.unique_identifier,
+        kind="technique",
     )
 
 

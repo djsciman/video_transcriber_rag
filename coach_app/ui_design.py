@@ -40,7 +40,7 @@ _STYLE = """
 .map-stage, #map-stage, #design-map { width: 100%; }
 .catalog-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.3rem; margin: 0 0 0.55rem; }
 .catalog-crumbs button {
-  border: 0; background: #1c1917; color: #fff; border-radius: 999px;
+  border: 0; background: var(--inner-bg); color: var(--inner-ink); border-radius: 999px;
   padding: 0.18rem 0.55rem; cursor: pointer; font: inherit; font-size: 0.78rem;
 }
 .catalog-crumbs .sep { color: var(--muted); font-size: 0.78rem; }
@@ -51,7 +51,7 @@ _STYLE = """
 .map-stage svg { width: 100%; height: calc(46vh - 3.5rem); min-height: 22rem; cursor: crosshair; display: block; }
 .graph-toolbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 1rem;
-  padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--line); background: #fff;
+  padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--line); background: var(--surface);
   position: relative; z-index: 3;
 }
 .map-stage.panning { cursor: grabbing; }

@@ -99,27 +99,33 @@ def _phase_tabs(selected: str, name: str = "", ruleset: str = "") -> str:
 def _topic_list(store: CuratedStore) -> str:
     topics = store.topics()
     if not topics:
-        return '<p class="empty">No topics yet.</p>\n'
+        return '<p class="empty">No topics yet. Open a kept name plus gi or no-gi.</p>\n'
     items = []
     for topic in topics:
         href = _phase_href("briefing", topic.name, topic.ruleset)
-        label = f"{html.escape(topic.name)} ({html.escape(topic.ruleset)})"
         items.append(
-            f'<li><a href="{html.escape(href, quote=True)}">{label}</a></li>'
+            '<a class="row" href="'
+            + html.escape(href, quote=True)
+            + '"><h4>'
+            + html.escape(topic.name)
+            + f" ({html.escape(topic.ruleset)})</h4></a>"
         )
-    return "<ul>\n" + "\n".join(items) + "\n</ul>\n"
+    return '<div class="row-list">\n' + "\n".join(items) + "\n</div>\n"
 
 
 def _open_form() -> str:
     return (
-        '<form method="post" action="/build">\n'
-        '<label for="topic_name">Topic name</label>\n'
-        '<input id="topic_name" name="name" type="text">\n'
-        '<div class="choices">\n'
-        '<label><input type="radio" name="ruleset" value="gi"> gi</label>\n'
-        '<label><input type="radio" name="ruleset" value="no-gi"> no-gi</label>\n'
+        '<form class="find-well topic-strip" method="post" action="/build">\n'
+        '<h2 class="find-title">Open a topic</h2>\n'
+        '<div class="look">\n'
+        '<label class="visually-hidden" for="topic_name">Topic name</label>\n'
+        '<input id="topic_name" name="name" type="text" placeholder="Topic name">\n'
+        '<div class="modes" role="group" aria-label="Topic ruleset">\n'
+        '<label class="choice"><input type="radio" name="ruleset" value="gi"> gi</label>\n'
+        '<label class="choice"><input type="radio" name="ruleset" value="no-gi"> no-gi</label>\n'
         "</div>\n"
-        '<button type="submit">Open</button>\n'
+        '<button class="find" type="submit">Open</button>\n'
+        "</div>\n"
         "</form>\n"
     )
 
@@ -168,10 +174,14 @@ def _phase_panel(app, topic: Topic, phase: str, fields: dict[str, list[str]]) ->
 def _catalog_links(phase: str, name: str, ruleset: str) -> str:
     systems = _editor_href(phase, name, ruleset, "systems")
     catalog = _editor_href(phase, name, ruleset, "catalog")
+    custom = "/build?view=custom"
+    history = "/build?view=history"
     return (
         '<p class="catalog-open">\n'
         f'<a href="{html.escape(systems, quote=True)}">Systems</a>\n'
         f'<a href="{html.escape(catalog, quote=True)}">Hop catalog</a>\n'
+        f'<a href="{html.escape(custom, quote=True)}">Custom</a>\n'
+        f'<a href="{html.escape(history, quote=True)}">Unit history</a>\n'
         "</p>\n"
     )
 

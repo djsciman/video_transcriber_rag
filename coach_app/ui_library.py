@@ -24,7 +24,7 @@ _STYLE = """
 .page { max-width: none; width: 100%; }
 .row-form { margin: 0 0 0.25rem; }
 .row-form button { text-align: left; }
-.row-form button.on { background: #ffedd5; }
+.row-form button.on { background: var(--inner-bg); color: var(--inner-ink); }
 .class-card {
   background: var(--paper); border: 2px solid var(--line); border-radius: 14px;
   overflow: hidden; margin: 0 0 1rem;
@@ -61,7 +61,7 @@ tr.game { background: linear-gradient(90deg, #ede9fe, #fff 42%); }
 .library-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
 .leaf {
   border: 1px solid var(--line); border-radius: 10px;
-  padding: 0.5rem 0.6rem; margin: 0.35rem 0; background: #fff;
+  padding: 0.5rem 0.6rem; margin: 0.35rem 0; background: var(--surface);
 }
 .edit-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: end; }
 .edit-row label { margin: 0; }

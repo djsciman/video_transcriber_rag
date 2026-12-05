@@ -64,20 +64,22 @@ a.play {
   font-weight: 650;
   margin-right: 0.35rem;
 }
-.pill-gi { background: #ecfccb; color: #3f6212; border: 1px solid #84cc16; }
-.pill-no-gi { background: #e0f2fe; color: #075985; border: 1px solid #38bdf8; }
-.pill-other { background: #eff6ff; color: #1d4ed8; border: 1px solid #93c5fd; }
-.pill-caveat { background: #fef9c3; color: #854d0e; border: 1px solid #ca8a04; }
+.pill-gi { background: #365314; color: #ecfccb; border: 1px solid #84cc16; }
+.pill-no-gi { background: #0c4a6e; color: #e0f2fe; border: 1px solid #38bdf8; }
+.pill-other { background: var(--inner-bg); color: var(--inner-ink); border: 1px solid var(--accent); }
+.pill-caveat { background: #5b3a1a; color: #fde68a; border: 1px solid #fde68a; }
 .other-card {
-  border: 1px solid #93c5fd;
+  border: 1px solid var(--accent);
   border-radius: 10px;
   padding: 1rem;
-  background: #eff6ff;
+  background: var(--inner-bg);
+  color: var(--inner-ink);
   margin-bottom: 0.75rem;
 }
 .caveat-box {
-  background: #fef9c3;
-  border: 1px solid #fde047;
+  background: #5b3a1a;
+  border: 1px solid #fde68a;
+  color: #fde68a;
   border-radius: 10px;
   padding: 1rem 1.1rem;
   margin: 0.45rem 0 0;
@@ -96,16 +98,17 @@ a.play {
   gap: 0.75rem;
 }
 .side {
-  border: 1px solid #fecdd3;
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 1rem 1.1rem;
-  background: #fff1f2;
+  background: var(--ground);
 }
 .conflict, .set-aside {
-  border: 1px solid #fed7aa;
+  border: 1px solid #fde68a;
   border-radius: 10px;
   padding: 0.75rem 0.9rem;
-  background: #fff7ed;
+  background: #5b3a1a;
+  color: #fde68a;
   margin-top: 0.65rem;
 }
 textarea {

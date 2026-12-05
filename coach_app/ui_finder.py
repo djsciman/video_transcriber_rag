@@ -30,7 +30,7 @@ _STYLE = """
   justify-content: space-between;
   gap: 0.5rem;
 }
-.row-form button.on { background: #ffedd5; }
+.row-form button.on { background: var(--inner-bg); color: var(--inner-ink); }
 .family {
   font-size: 0.68rem;
   letter-spacing: 0.08em;
@@ -43,7 +43,7 @@ _STYLE = """
   border-radius: 10px;
   padding: 0.5rem 0.6rem;
   margin: 0.35rem 0;
-  background: #fff;
+  background: var(--surface);
 }
 [role="treeitem"]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cite { border-style: dashed; }

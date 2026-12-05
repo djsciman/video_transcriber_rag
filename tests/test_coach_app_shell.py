@@ -106,7 +106,8 @@ def test_coach_opens_home_and_empty_topics_are_valid(tmp_path):
     """The browser entry is the three jobs, not the old topic home."""
     with CoachApp(tmp_path) as app:
         markup = _get(app.url)
-        build = _Page(_get(app.url.rstrip("/") + "/build"))
+        build_markup = _get(app.url.rstrip("/") + "/build")
+        build = _Page(build_markup)
     page = _Page(markup)
     chrome = _Chrome(markup)
 
@@ -115,6 +116,10 @@ def test_coach_opens_home_and_empty_topics_are_valid(tmp_path):
     offered = {href.split("?", 1)[0] for href, _label in page.links}
     assert offered.isdisjoint(_RETIRED_ROUTES)
     assert "No topics yet." in build.text
+    assert 'class="find-well topic-strip"' in build_markup
+    assert 'class="catalog-open"' in build_markup
+    assert "Systems" in build.text
+    assert "Hop catalog" in build.text
     assert "student login" not in page.text.lower()
     assert "Coach-only" in page.text
     assert "PROTOTYPE" not in markup
