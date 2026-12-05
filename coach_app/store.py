@@ -72,6 +72,7 @@ class Citation:
     showings: tuple[Showing, ...] = ()
     unique_identifier: str = ""
     named_move_id: str = ""
+    system_ids: tuple[str, ...] = ()
     coach_notes: str = ""
     id: str = ""
 
@@ -238,6 +239,11 @@ class CuratedStore:
         ident = canonical_unique_identifier(citation.unique_identifier)
         if citation.unique_identifier.strip() and not ident:
             raise ValueError("Curated techniques point at a canonical unique identifier")
+        system_ids = tuple(
+            str(item).strip()
+            for item in (citation.system_ids or ())
+            if str(item).strip()
+        )
         if ident:
             citation = replace(
                 citation,
@@ -250,9 +256,10 @@ class CuratedStore:
                 cleaned_statement=None,
                 step_bullets=(),
                 showings=(),
+                system_ids=system_ids,
             )
         else:
-            citation = replace(citation, unique_identifier="")
+            citation = replace(citation, unique_identifier="", system_ids=system_ids)
         return self._put_identified(self._citations, citation)
 
     def curate(
@@ -260,18 +267,42 @@ class CuratedStore:
         unique_identifier: str,
         *,
         named_move_id: str = "",
+        system_ids: tuple[str, ...] = (),
         coach_notes: str = "",
     ) -> Citation:
         ident = canonical_unique_identifier(unique_identifier)
         if not ident:
             raise ValueError("Curate needs a canonical unique identifier")
+        named = str(named_move_id or "").strip()
+        systems = tuple(
+            dict.fromkeys(str(item).strip() for item in system_ids if str(item).strip())
+        )
+        if named and systems:
+            raise ValueError(
+                "A curated record has one named-move link or catalog systems, not both."
+            )
+        for system_id in systems:
+            node = self.enrichment_node(system_id)
+            if node is None or node.kind != "system":
+                raise ValueError("Catalog systems are system records.")
         return self.put_citation(
             Citation(
                 unique_identifier=ident,
-                named_move_id=named_move_id,
+                named_move_id=named,
+                system_ids=systems,
                 coach_notes=coach_notes,
             )
         )
+
+    def clear_catalog_home(self, citation_id: str) -> Citation | None:
+        """Drop every catalog home on this record. Lesson pointers stay."""
+        citation = self._citations.get(citation_id)
+        if citation is None:
+            return None
+        updated = replace(citation, named_move_id="", system_ids=())
+        self._citations[updated.id] = updated
+        self._persist()
+        return updated
 
     def citation(self, citation_id: str) -> Citation | None:
         return self._citations.get(citation_id)

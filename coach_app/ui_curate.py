@@ -11,6 +11,7 @@ from coach_app.app import Screen, add_screen, render_shell
 from coach_app.cleanup import cleanup_volume
 from coach_app.enrichment import suggest_named_moves
 from coach_app.extracted_index import ExtractedIndex
+from coach_app.placement import put_catalog_system
 from coach_app.settings import extracted_index_path
 from coach_app.statements import StatementDrafter, propose_statements
 from coach_app.store import Citation, CuratedStore, Showing
@@ -526,7 +527,13 @@ _IDENTITY = (
     "array_index",
     "kind",
 )
-_PLACEMENT = ("named_move_id", "named_move_search", "settled", "curated")
+_PLACEMENT = (
+    "named_move_id",
+    "named_move_search",
+    "system_id",
+    "settled",
+    "curated",
+)
 _QUERY_KEYS = _FILTERS + _IDENTITY + _PLACEMENT
 _HOP_FIELDS = (
     ("named_move", "named_move", "Named move"),
@@ -580,8 +587,7 @@ _SITTING_SCRIPT = """
 def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
     section = _text(fields, "section")
     if section == "systems":
-        body = _section_tabs("systems") + '<section class="panel"><h2>Systems</h2></section>'
-        return render_shell(title="Curate", current="curate", body=body)
+        return _systems_page(app, fields)
     if section == "catalog":
         body = _section_tabs("catalog") + '<section class="panel"><h2>Hop catalog</h2></section>'
         return render_shell(title="Curate", current="curate", body=body)
@@ -609,6 +615,13 @@ def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
 
 def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
     action = _text(fields, "action")
+    if action == "save_system":
+        return _save_system(app.store, fields)
+    if action == "new_system":
+        return _systems_location(fields)
+    if action == "clear_homes":
+        app.store.clear_catalog_home(_text(fields, "citation_id"))
+        return _query(fields, curated=None, settled="1")
     if action == "remove":
         citation_id = _text(fields, "citation_id")
         if citation_id:
@@ -633,12 +646,22 @@ def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
                 return _query(fields, curated=None, **_cleared_identity())
             index.save_and_accept(row, {"technique_steps": _raw(fields, "technique_steps")})
             return _query(fields, settled="1", curated=None)
-        if action == "save_placement" and row.kind == "technique" and row.status == "reviewed":
+        if action == "save_placement" and row.status == "reviewed" and row.kind in {
+            "technique",
+            "concept",
+        }:
             if not row.unique_identifier:
                 return _query(fields, settled="1", curated=None)
+            named_move_id = _text(fields, "named_move_id")
+            system_ids: tuple[str, ...] = ()
+            if row.kind == "concept":
+                system_ids = tuple(_values(fields, "system_id"))
+                if system_ids:
+                    named_move_id = ""
             written = app.store.curate(
                 row.unique_identifier,
-                named_move_id=_text(fields, "named_move_id"),
+                named_move_id=named_move_id,
+                system_ids=system_ids,
                 coach_notes=_raw(fields, "coach_notes"),
             )
             return _query(
@@ -647,6 +670,7 @@ def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
                 **_cleared_identity(),
                 named_move_id=None,
                 named_move_search=None,
+                system_id=None,
                 settled=None,
             )
         if action == "save":
@@ -746,6 +770,7 @@ def _filter_link(fields, label, *, on, show=None, status=None) -> str:
     over.update(_cleared_identity())
     over["named_move_id"] = None
     over["named_move_search"] = None
+    over["system_id"] = None
     over["settled"] = None
     over["curated"] = None
     mark = ' class="active"' if on else ""
@@ -767,6 +792,7 @@ def _chips(fields) -> str:
                     **_cleared_identity(),
                     "named_move_id": None,
                     "named_move_search": None,
+                    "system_id": None,
                     "settled": None,
                     "curated": None,
                 },
@@ -837,6 +863,8 @@ def _window(store, fields, row) -> str:
     state = "is-settled" if settled else "is-open"
     if row.kind == "technique" and row.status == "reviewed":
         body = _placement(store, fields, row)
+    elif row.kind == "concept" and row.status == "reviewed":
+        body = _concept_placement(store, fields, row)
     elif row.status != "reviewed":
         body = _accept_form(fields, row)
     else:
@@ -931,7 +959,7 @@ def _placement(store, fields, row) -> str:
 
 
 def _search_form(fields, search: str, search_block: str) -> str:
-    hidden = _hiddens(fields, _FILTERS + _IDENTITY + ("named_move_id", "settled"))
+    hidden = _hiddens(fields, _FILTERS + _IDENTITY + ("named_move_id", "system_id", "settled"))
     return (
         '<form method="get" action="/curate">\n'
         f"{hidden}\n"
@@ -948,6 +976,7 @@ def _suggestion_link(fields, node, score) -> str:
     href = _query(
         fields,
         named_move_id=node.id,
+        system_id=None,
         named_move_search=None,
         settled="1",
         curated=None,
@@ -962,11 +991,222 @@ def _hit_link(fields, node) -> str:
     href = _query(
         fields,
         named_move_id=node.id,
+        system_id=None,
         named_move_search=None,
         settled="1",
         curated=None,
     )
     return f'<a href="{escape(href, quote=True)}">{escape(node.name)}</a>'
+
+
+def _concept_placement(store, fields, row) -> str:
+    back = escape(
+        _query(
+            fields,
+            curated=None,
+            named_move_id=None,
+            named_move_search=None,
+            system_id=None,
+            settled=None,
+            **_cleared_identity(),
+        ),
+        quote=True,
+    )
+    named_moves = tuple(
+        node for node in store.enrichment_nodes() if node.kind == "named move"
+    )
+    suggestions = suggest_named_moves(row.concept, named_moves)
+    chosen_id = _text(fields, "named_move_id")
+    chosen = store.enrichment_node(chosen_id) if chosen_id else None
+    if chosen is not None and chosen.kind != "named move":
+        chosen = None
+        chosen_id = ""
+    suggestion_html = "".join(
+        _suggestion_link(fields, node, score) for score, node in suggestions
+    )
+    search = _text(fields, "named_move_search")
+    hits = _search_named_moves(store, search) if search else ()
+    if search:
+        hit_html = "".join(_hit_link(fields, node) for node in hits) or (
+            '<p class="hint">No named move with that name.</p>'
+        )
+        search_block = f'<div class="named-move-search">{hit_html}</div>'
+    else:
+        search_block = '<p class="hint">The catalog stays closed until you search.</p>'
+    chosen_html = ""
+    if chosen is not None:
+        chosen_html = f'<p class="chosen-line">{escape(chosen.name)}</p>\n'
+    hidden = _hiddens(fields, _FILTERS + _IDENTITY + ("settled", "system_id"))
+    return (
+        f'<form class="sitting" method="post" action="/curate" data-return="{back}">\n'
+        '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
+        f'<h2 id="sitting-title">{escape(row.concept or "Concept")}</h2>\n'
+        f"<p>{escape(row.concept)}</p>\n"
+        '<p class="hint">Link one named move, or add a system. '
+        "Leave both empty to keep it off lessons.</p>\n"
+        '<p class="field-name">Named move</p>\n'
+        f"{chosen_html}"
+        f'<div class="suggest-row">{suggestion_html}</div>\n'
+        f'<input type="hidden" name="named_move_id" value="{escape(chosen_id, quote=True)}">\n'
+        '<p class="field-name">System</p>\n'
+        f"{_system_rows(store, fields)}\n"
+        '<button type="submit" name="action" value="new_system" data-leave>New system</button>\n'
+        '<label for="coach_notes">Notes</label>\n'
+        f'<textarea id="coach_notes" name="coach_notes">{escape(_raw(fields, "coach_notes"))}</textarea>\n'
+        f"{hidden}\n"
+        '<button type="submit" name="action" value="save">Save</button>\n'
+        '<button type="submit" name="action" value="save_placement" data-leave>Save placement</button>\n'
+        "</form>\n"
+        f"{_search_form(fields, search, search_block)}\n"
+        f"{_clear_forms(store, fields, row)}"
+    )
+
+
+def _system_rows(store, fields) -> str:
+    chosen = set(_values(fields, "system_id"))
+    nodes = [node for node in store.enrichment_nodes() if node.kind == "system"]
+    nodes.sort(key=lambda node: node.name.casefold())
+    if not nodes:
+        return '<p class="hint">No system with that name.</p>'
+    rows = []
+    for node in nodes:
+        mark = " selected" if node.id in chosen else ""
+        href = _system_toggle_href(fields, node.id)
+        rows.append(
+            f'<a class="system-row" href="{escape(href, quote=True)}">'
+            f"{escape(node.name)}{mark}</a>"
+        )
+    return '<div class="choice-list">' + "".join(rows) + "</div>"
+
+
+def _system_toggle_href(fields, system_id: str) -> str:
+    current = _values(fields, "system_id")
+    if system_id in current:
+        nxt = [item for item in current if item != system_id]
+    else:
+        nxt = current + [system_id]
+    return _query(
+        fields,
+        system_id=nxt,
+        named_move_id=None,
+        named_move_search=None,
+        settled="1",
+        curated=None,
+    )
+
+
+def _clear_forms(store, fields, row) -> str:
+    if not row.unique_identifier:
+        return ""
+    hidden = _hiddens(fields, _FILTERS + _IDENTITY)
+    blocks = []
+    for citation in store.citations():
+        if citation.unique_identifier != row.unique_identifier:
+            continue
+        if not citation.named_move_id and not tuple(citation.system_ids or ()):
+            continue
+        blocks.append(
+            '<form method="post" action="/curate">\n'
+            f"{hidden}\n"
+            f'<input type="hidden" name="citation_id" value="{escape(citation.id, quote=True)}">\n'
+            f"<p>{escape(_home_phrase(store, citation, kind='concept'))}</p>\n"
+            '<button type="submit" name="action" value="clear_homes">Clear catalog home</button>\n'
+            "</form>\n"
+        )
+    return "".join(blocks)
+
+
+def _systems_page(app, fields) -> str:
+    index = _open_index(app)
+    try:
+        row = _find_row(index, fields) if index is not None else None
+    finally:
+        if index is not None:
+            index.close()
+    body = _section_tabs("systems") + '<section class="panel"><h2>Systems</h2></section>\n'
+    if row is not None and row.kind == "concept":
+        body += _new_system_form(app.store, fields, row)
+    return render_shell(title="Curate", current="curate", body=body)
+
+
+def _new_system_form(store, fields, row) -> str:
+    hidden = _hiddens(
+        fields, _FILTERS + _IDENTITY + ("named_move_id", "system_id", "settled")
+    )
+    return (
+        '<section class="panel" id="new-system">\n'
+        "<h2>New system</h2>\n"
+        f"<p>{escape(row.concept)}</p>\n"
+        '<form method="post" action="/curate">\n'
+        f"{hidden}\n"
+        '<label for="system_name">Name</label>\n'
+        '<input id="system_name" name="system_name" type="text">\n'
+        f"{_member_selects(store)}"
+        '<button type="submit" name="action" value="save_system">Save</button>\n'
+        "</form>\n"
+        "</section>\n"
+    )
+
+
+def _member_selects(store) -> str:
+    options = ['<option value=""></option>']
+    nodes = [node for node in store.enrichment_nodes() if node.kind == "named move"]
+    nodes.sort(key=lambda node: node.name.casefold())
+    for node in nodes:
+        options.append(
+            f'<option value="{escape(node.id, quote=True)}">{escape(node.name)}</option>'
+        )
+    body = "".join(options)
+    return (
+        f'<label>Named move<select name="member">{body}</select></label>\n'
+        f'<label>Named move<select name="member">{body}</select></label>\n'
+    )
+
+
+def _systems_location(fields) -> str:
+    base = _query(fields, curated=None, named_move_search=None)
+    joiner = "&" if "?" in base else "?"
+    return base + joiner + "section=systems"
+
+
+def _save_system(store, fields) -> str:
+    name = _text(fields, "system_name")
+    members = []
+    for item in _values(fields, "member"):
+        node = store.enrichment_node(item)
+        if node is None or node.kind != "named move" or node.id in members:
+            continue
+        members.append(node.id)
+    if not name or len(members) < 2:
+        return _systems_location(fields)
+    written = put_catalog_system(store, name, tuple(members))
+    current = [item for item in _values(fields, "system_id") if item != written.id]
+    current.append(written.id)
+    return _query(
+        fields,
+        system_id=current,
+        named_move_id=None,
+        named_move_search=None,
+        settled="1",
+        curated=None,
+    )
+
+
+def _home_phrase(store, citation, *, kind: str = "") -> str:
+    node = store.enrichment_node(citation.named_move_id) if citation.named_move_id else None
+    linked = node is not None and node.kind == "named move"
+    names = []
+    for system_id in tuple(getattr(citation, "system_ids", ()) or ()):
+        system = store.enrichment_node(system_id)
+        if system is not None and system.kind == "system":
+            names.append(system.name)
+    if linked and not names:
+        return f"Linked to {node.name}."
+    if names and not linked:
+        return "On " + ", ".join(names) + ", with no named move."
+    if kind == "concept":
+        return "Off lessons. No named move and no system."
+    return "Off lessons. No named move."
 
 
 def _search_named_moves(store, query: str):
@@ -986,19 +1226,16 @@ def _banner(store, index, citation_id: str) -> str:
     if citation is None:
         return ""
     title = ""
+    kind = ""
     if index is not None:
         for row in index.rows():
             if row.unique_identifier == citation.unique_identifier:
                 title = row.concept if row.kind == "concept" else row.named_move
+                kind = row.kind
                 break
     if not title:
         title = "this technique"
-    node = store.enrichment_node(citation.named_move_id) if citation.named_move_id else None
-    if node is not None and node.kind == "named move":
-        place = f"Linked to {node.name}."
-    else:
-        place = "Off lessons. No named move."
-    return f"Curated {title}. {place}"
+    return f"Curated {title}. {_home_phrase(store, citation, kind=kind)}"
 
 
 def _matching_rows(index, fields):
@@ -1090,6 +1327,7 @@ def _row_href(fields, row) -> str:
         kind=row.kind,
         named_move_id=None,
         named_move_search=None,
+        system_id=None,
         settled=None,
         curated=None,
     )
