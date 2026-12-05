@@ -296,36 +296,34 @@ def test_coach_opens_a_topic_from_build_and_reads_the_memo(tmp_path):
     }
 
 
-def test_draft_and_print_do_not_do_their_jobs_yet(tmp_path):
-    """Draft and Print stay empty: no pack and no print. Design is its own tab."""
+def test_print_does_not_do_its_job_yet(tmp_path):
+    """Print stays an empty phase. Draft is the class-card sheet, not Print."""
     seeded = CuratedStore.open(tmp_path)
     topic, underhook, *_rest = _half_guard_fixtures(seeded)
 
     with CoachApp(tmp_path) as app:
-        pages = {}
-        for phase in ("draft", "print"):
-            pages[phase] = _Page(
-                _get(
-                    app.url.rstrip("/")
-                    + "/build?"
-                    + urlencode(
-                        {
-                            "name": topic.name,
-                            "ruleset": topic.ruleset,
-                            "phase": phase,
-                        }
-                    )
+        page = _Page(
+            _get(
+                app.url.rstrip("/")
+                + "/build?"
+                + urlencode(
+                    {
+                        "name": topic.name,
+                        "ruleset": topic.ruleset,
+                        "phase": "print",
+                    }
                 )
             )
+        )
 
-    for phase, page in pages.items():
-        assert _phases(page.markup).current == phase.capitalize()
-        assert page.sections.get(phase, "missing") == ""
-        assert underhook.movement not in page.text
-        assert "Knee slice pass" not in page.text
-        assert "class card" not in page.text.casefold()
-        assert "pack" not in page.text.casefold()
-    assert "Print" in _phases(pages["print"].markup).labels
+    assert _phases(page.markup).current == "Print"
+    assert page.sections.get("print", "missing") == ""
+    assert underhook.movement not in page.text
+    assert "Knee slice pass" not in page.text
+    assert "class card" not in page.text.casefold()
+    assert "pack" not in page.text.casefold()
+    assert "Print" in _phases(page.markup).labels
+    assert "Draft" in _phases(page.markup).labels
     store = CuratedStore.open(tmp_path)
     assert store.topic(topic.name, topic.ruleset) == topic
     assert store.classes() == ()
