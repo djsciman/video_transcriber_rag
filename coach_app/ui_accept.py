@@ -29,15 +29,14 @@ def accept_body(
 ) -> str:
     words = _text(fields, "words")
     find = _text(fields, "find")
+    kind = _kind(fields)
     rows = ()
     sitting = None
     index = _open_index(embedder, chat)
     try:
-        if index is not None and words:
-            if find == "sentence":
-                rows = index.sentence_find(words, kind="both")
-            else:
-                rows = index.keyword_search(words, kind="both")
+        hop_filters = _queue_hop_filters(fields)
+        if index is not None:
+            rows = _matching_rows(index, words, find, kind, hop_filters, fields)
         sitting = _find_row(index, fields) if index is not None else None
         siblings = ()
         options: tuple[str, ...] = ()
@@ -47,19 +46,33 @@ def accept_body(
             if sitting.kind == "technique":
                 options = _hop_options(index, fields)
                 playback = _playback_view(index, sitting)
-        find_list = _queue(words, rows, find=find)
+        find_list = _queue(
+            words,
+            rows,
+            fields,
+            find=find,
+            kind=kind,
+            index=index,
+        )
         if partial:
             return find_list
         window = _window(words, sitting, fields, siblings, options, playback, find=find)
     finally:
         if index is not None:
             index.close()
+    placeholder = (
+        "A sentence, such as Marcelo butterfly sweep from the underhook"
+        if find == "sentence"
+        else "Words in the named move, steps, concept, instructor…"
+    )
     return render_template(
         "accept_frame.html",
         section_class="panel sheet-behind" if sitting is not None else "panel",
         dimmed=sitting is not None,
         hint=_text(fields, "hint") == "1",
         words=words,
+        find=find,
+        placeholder=placeholder,
         find_list=find_list,
         window=window,
     )
@@ -431,15 +444,21 @@ def _find_row(index, fields: dict[str, list[str]]):
     return None
 
 
-def _queue(words: str, rows, *, find: str = "") -> str:
-    if not words:
+def _queue(words: str, rows, fields, *, find: str = "", kind: str = "both", index=None) -> str:
+    hop_filters = _queue_hop_filters(fields)
+    unreviewed = _text(fields, "unreviewed") == "1"
+    visible = [row for row in rows if not unreviewed or row.status == "unreviewed"]
+    total = len(visible)
+    capped = total > 40
+    shown = visible[:40]
+    if not words and not hop_filters:
         empty = "Look for words to see matching techniques and concepts."
-    elif not rows:
+    elif not shown:
         empty = "No matching techniques or concepts."
     else:
         empty = ""
     payload = []
-    for row in rows:
+    for row in shown:
         if row.kind == "concept":
             label = row.concept or "Concept"
         else:
@@ -449,9 +468,180 @@ def _queue(words: str, rows, *, find: str = "") -> str:
                 "opener": opener_id(row),
                 "href": "/accept?" + urlencode(_identity_query(words, row, find=find)),
                 "label": label,
+                "kind": row.kind,
             }
         )
-    return render_template("find_list.html", rows=payload, empty_message=empty)
+    chips = _hop_chip_views(fields, words, find, kind)
+    return render_template(
+        "find_list.html",
+        rows=payload,
+        empty_message=empty,
+        hop_chips=chips,
+        hop_browse=_hop_browse(index, fields, visible) if index is not None else "",
+        hop_open=True,
+        kind_tools=_kind_tools(kind),
+        unreviewed=unreviewed,
+        queue_count=total if words or hop_filters else None,
+        queue_capped=capped,
+    )
+
+
+def _kind(fields) -> str:
+    raw = _text(fields, "kind")
+    if raw in {"techniques", "concepts", "both"}:
+        return raw
+    return "both"
+
+
+def _kind_tools(kind: str) -> list[dict[str, object]]:
+    return [
+        {"value": "both", "label": "All", "current": kind == "both"},
+        {"value": "techniques", "label": "Techniques", "current": kind == "techniques"},
+        {"value": "concepts", "label": "Concepts", "current": kind == "concepts"},
+    ]
+
+
+def _queue_hop_filters(fields) -> dict[str, list[str]]:
+    filters: dict[str, list[str]] = {}
+    for name, _label, _long in _HOP_CHOICES:
+        values = [
+            item.strip()
+            for item in fields.get(name, [])
+            if isinstance(item, str) and item.strip()
+        ]
+        if values:
+            filters[name] = values
+    return filters
+
+
+def _matching_rows(index, words: str, find: str, kind: str, hop_filters, fields):
+    search_kind = kind if kind in {"techniques", "concepts"} else "both"
+    walked = None
+    walk_filters = {
+        name: values
+        for name, values in hop_filters.items()
+        if name in HOP_WALK_FILTERS
+    }
+    extra = {
+        name: values
+        for name, values in hop_filters.items()
+        if name not in HOP_WALK_FILTERS
+    }
+    if walk_filters or extra:
+        walked = index.hop_walk(**walk_filters) if walk_filters else index.hop_walk()
+        for name, values in extra.items():
+            wanted = {value.rstrip("*") for value in values}
+            walked = tuple(
+                item
+                for item in walked
+                if str(getattr(item, name) or "").rstrip("*") in wanted
+            )
+        if search_kind != "both":
+            wanted_kind = "technique" if search_kind == "techniques" else "concept"
+            walked = tuple(item for item in walked if item.kind == wanted_kind)
+    if words:
+        if find == "sentence":
+            found = index.sentence_find(words, kind=search_kind)
+        else:
+            found = index.keyword_search(words, kind=search_kind)
+        if walked is None:
+            return found
+        keys = {_row_key(item) for item in walked}
+        return tuple(item for item in found if _row_key(item) in keys)
+    if walked is not None:
+        return walked
+    return ()
+
+
+def _row_key(row) -> tuple:
+    return (row.kind, row.video_file, row.chapter_title, row.chapter_start, row.array_index)
+
+
+def _hop_chip_views(fields, words: str, find: str, kind: str) -> list[dict[str, str]]:
+    chips = []
+    for name, label, _long in _HOP_CHOICES:
+        values = _queue_hop_filters(fields).get(name) or []
+        for value in values:
+            remaining = {
+                key: [item for item in items if not (key == name and item == value)]
+                for key, items in _queue_hop_filters(fields).items()
+            }
+            remaining = {key: items for key, items in remaining.items() if items}
+            query = {"words": words, "kind": kind}
+            if find == "sentence":
+                query["find"] = "sentence"
+            for key, items in remaining.items():
+                query[key] = items[0] if len(items) == 1 else items
+            # urlencode with doseq for lists
+            pairs = []
+            for key, item in query.items():
+                if isinstance(item, list):
+                    pairs.extend((key, part) for part in item)
+                else:
+                    pairs.append((key, item))
+            chips.append(
+                {
+                    "label": f"{label}: {value}",
+                    "href": "/accept?" + urlencode(pairs),
+                }
+            )
+    return chips
+
+
+def _hop_browse(index, fields, rows) -> str:
+    open_name = _open_hop(fields)
+    band = rows or index.hop_walk()
+    remaining = _chips(band, open_name)
+    needle = _text(fields, "hop_q").casefold()
+    if needle and _is_long(open_name):
+        remaining = [
+            item
+            for item in remaining
+            if needle in item.casefold() or needle in item.rstrip("*").casefold()
+        ]
+    remaining_total = len(remaining)
+    if _is_long(open_name):
+        remaining = remaining[:20]
+    else:
+        remaining = remaining[:40]
+    field_views = []
+    for name, label, _long in _HOP_CHOICES:
+        count = len(_chips(band, name))
+        field_views.append(
+            {
+                "name": name,
+                "label": label,
+                "count": count,
+                "current": name == open_name,
+            }
+        )
+    hiddens = [{"name": "hop", "value": open_name}]
+    if _text(fields, "words"):
+        hiddens.append({"name": "words", "value": _text(fields, "words")})
+    find = _text(fields, "find")
+    if find == "sentence":
+        hiddens.append({"name": "find", "value": "sentence"})
+    kind = _kind(fields)
+    if kind != "both":
+        hiddens.append({"name": "kind", "value": kind})
+    if _text(fields, "unreviewed") == "1":
+        hiddens.append({"name": "unreviewed", "value": "1"})
+    for name, values in _queue_hop_filters(fields).items():
+        if name == open_name:
+            continue
+        for value in values:
+            hiddens.append({"name": name, "value": value})
+    return render_template(
+        "hop_browse.html",
+        fields=field_views,
+        long=_is_long(open_name),
+        open_name=open_name,
+        open_label=next(label for name, label, _long in _HOP_CHOICES if name == open_name),
+        hop_q=_text(fields, "hop_q"),
+        remaining=remaining,
+        remaining_total=remaining_total,
+        hiddens=hiddens,
+    )
 
 
 def _identity_query(words: str, row, *, find: str = "") -> dict[str, str]:

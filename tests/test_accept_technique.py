@@ -69,6 +69,10 @@ def test_look_for_words_shows_the_matching_technique_and_concept(tmp_path):
     assert query["kind"] == ["technique"]
     assert "Knee slice" not in page.text
     assert "<h2>Accept</h2>" in markup
+    assert 'class="find-well"' in markup
+    assert 'class="look"' in markup
+    assert 'class="hop-acc"' in markup
+    assert "Queue" in page.text
 
 
 class _Fields(HTMLParser):

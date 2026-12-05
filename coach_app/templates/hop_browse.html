@@ -1,0 +1,25 @@
+<div class="hop-acc">
+<nav class="hop-acc-nav" aria-label="Hop fields">
+{% for field in fields %}
+<button type="submit" name="hop" value="{{ field.name }}"{% if field.current %} class="active" aria-current="true"{% endif %}>{{ field.label }} <span class="n">{{ field.count }}</span></button>
+{% endfor %}
+</nav>
+<div class="hop-acc-body">
+<p class="hop-caption">One hop field at a time. Ctrl+click keeps more than one value on a chip.</p>
+{% if long %}
+<label class="visually-hidden" for="hop_q">Filter remaining {{ open_label }}</label>
+<input id="hop_q" name="hop_q" type="search" placeholder="Filter remaining {{ open_label }} values" value="{{ hop_q }}">
+{% endif %}
+<p class="count">{% if remaining_total > remaining|length %}Showing {{ remaining|length }} of {{ remaining_total }}. Type to narrow.{% else %}{{ remaining|length }} remaining{% endif %}</p>
+<div class="hop-values">
+{% for value in remaining %}
+<button type="submit" name="{{ open_name }}" value="{{ value }}">{{ value }}</button>
+{% else %}
+<div class="empty">No remaining values.</div>
+{% endfor %}
+</div>
+{% for hidden in hiddens %}
+<input type="hidden" name="{{ hidden.name }}" value="{{ hidden.value }}">
+{% endfor %}
+</div>
+</div>
