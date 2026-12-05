@@ -1,4 +1,4 @@
-"""Build a unit: phase tabs, briefing, the finder, the Design map, Draft, and the catalog."""
+"""Build a unit: phase tabs, briefing, the finder, Design, Draft, Print, and the catalog."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from coach_app.topics import open_topic, remove_topic
 from coach_app.ui_briefing import _STYLE, _advisor, _memo
 from coach_app.ui_catalog import editor_of, post_catalog, render_window
 from coach_app.ui_design import apply_build_design, build_design_panel
+from coach_app.ui_print import build_print_panel
 from coach_app.ui_sheet import apply_build_draft, build_draft_panel
 from coach_app.ui_finder import catalog_browser
 from coach_app.ui_topics import _ensure_unit
@@ -140,6 +141,8 @@ def _phase_panel(app, topic: Topic, phase: str, fields: dict[str, list[str]]) ->
         return build_design_panel(app, topic, focus=_first(fields, "focus"))
     if phase == "draft":
         return build_draft_panel(app, topic, fields)
+    if phase == "print":
+        return build_print_panel(app, topic)
     return f'<section id="{html.escape(phase, quote=True)}"></section>\n'
 
 
@@ -229,6 +232,11 @@ def submit_build(app, fields: dict[str, list[str]]) -> str:
         return apply_build_draft(app, fields)
     if _design_post(fields):
         return apply_build_design(store, fields)
+    if _first(fields, "phase") == "print":
+        topic = store.topic(name, ruleset)
+        if topic is None:
+            return "/build?phase=print"
+        return _phase_href("print", topic.name, topic.ruleset)
     topic = open_topic(store, name, ruleset)
     if topic is None:
         return "/build"

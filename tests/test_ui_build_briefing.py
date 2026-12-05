@@ -296,8 +296,8 @@ def test_coach_opens_a_topic_from_build_and_reads_the_memo(tmp_path):
     }
 
 
-def test_print_does_not_do_its_job_yet(tmp_path):
-    """Print stays an empty phase. Draft is the class-card sheet, not Print."""
+def test_print_phase_does_not_pack_the_briefing(tmp_path):
+    """Print shows the canvas. It does not turn the briefing into class cards."""
     seeded = CuratedStore.open(tmp_path)
     topic, underhook, *_rest = _half_guard_fixtures(seeded)
 
@@ -317,13 +317,15 @@ def test_print_does_not_do_its_job_yet(tmp_path):
         )
 
     assert _phases(page.markup).current == "Print"
-    assert page.sections.get("print", "missing") == ""
+    assert "Print duplex packet" in page.sections.get("print", "")
+    assert "print-canvas" in page.markup
+    assert 'data-kind="class card"' not in page.markup
     assert underhook.movement not in page.text
     assert "Knee slice pass" not in page.text
-    assert "class card" not in page.text.casefold()
-    assert "pack" not in page.text.casefold()
+    assert "success watch" not in page.text.casefold()
     assert "Print" in _phases(page.markup).labels
     assert "Draft" in _phases(page.markup).labels
+    assert "Design" in _phases(page.markup).labels
     store = CuratedStore.open(tmp_path)
     assert store.topic(topic.name, topic.ruleset) == topic
     assert store.classes() == ()

@@ -86,9 +86,10 @@ tr.glued td:first-child {{ box-shadow: inset 4px 0 0 #fb923c; }}
 .steps {{ margin: 0.3rem 0 0; padding-left: 1.1rem; }}
 .steps li {{ margin: 0.2rem 0; }}
 .tiny {{ color: var(--muted); font-size: 0.78rem; display: block; }}
-.unit-para, .success {{ display: none !important; }}
+.unit-para, .success, .success-watch {{ display: none !important; }}
 @media print {{
-  header, nav, .print-toolbar, header .meta {{ display: none !important; }}
+  header, nav, .print-toolbar, header .meta, .job-tabs, .catalog-open,
+  #settings-panel, form, h1, h2, .meta, #job-sheet > p {{ display: none !important; }}
   body {{ background: #fff; }}
   .page {{ max-width: none; width: 100%; margin: 0; padding: 0; }}
   main {{ margin: 0; }}
@@ -103,17 +104,32 @@ tr.glued td:first-child {{ box-shadow: inset 4px 0 0 #fb923c; }}
 """
 
 
-def get_print(store: CuratedStore, fields: dict[str, list[str]] | None = None) -> str:
-    fields = fields or {}
-    name, ruleset = _topic(store, fields)
+def build_print_panel(app, topic) -> str:
+    """Duplex packet for the Build Print phase. The success watch is not stored."""
+    store = app.store
+    pages = _pages(store, topic.name, topic.ruleset)
+    toolbar = (
+        '<div class="print-toolbar">'
+        '<button type="button" id="print-packet" onclick="window.print()">'
+        "Print duplex packet</button>"
+        "</div>\n"
+    )
+    return (
+        '<section id="print">\n'
+        + _STYLE
+        + toolbar
+        + "".join(_page_html(store, page) for page in pages)
+        + "</section>\n"
+    )
+
+
+def _pages(store: CuratedStore, name: str, ruleset: str) -> tuple[PrintPage, ...]:
     session = design_session(store, name, ruleset) if name else None
     sheet = current_sheet(store, name, ruleset) if name else None
     if session is None:
-        pages = (
-            PrintPage(kind="canvas", orientation="landscape", margin_in=MARGIN_IN),
-        )
-    elif sheet is None:
-        pages = (
+        return (PrintPage(kind="canvas", orientation="landscape", margin_in=MARGIN_IN),)
+    if sheet is None:
+        return (
             PrintPage(
                 kind="canvas",
                 orientation="landscape",
@@ -121,8 +137,13 @@ def get_print(store: CuratedStore, fields: dict[str, list[str]] | None = None) -
                 marks=session.marks,
             ),
         )
-    else:
-        pages = packet(session, sheet, store)
+    return packet(session, sheet, store)
+
+
+def get_print(store: CuratedStore, fields: dict[str, list[str]] | None = None) -> str:
+    fields = fields or {}
+    name, ruleset = _topic(store, fields)
+    pages = _pages(store, name, ruleset)
     query = urlencode({"name": name, "ruleset": ruleset}) if name and ruleset else ""
     toolbar = (
         '<div class="print-toolbar">'
