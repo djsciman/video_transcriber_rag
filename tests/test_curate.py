@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from html.parser import HTMLParser
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -58,6 +59,11 @@ def _post(url: str, fields: dict[str, str]) -> str:
         return response.read().decode("utf-8")
 
 
+def _hop_nav(markup: str) -> list[str]:
+    body = markup.split('id="advanced-search"', 1)[1].split("</nav>", 1)[0]
+    return re.findall(r'name="hop" value="([^"]+)"', body)
+
+
 def _accept_knee_cut(store: CuratedStore):
     return store.accept(
         {
@@ -85,6 +91,17 @@ def test_curate_job_is_the_technique_queue(tmp_path):
             status = error.code
         else:
             status = 200
+        accept = _get(base + "/accept")
+        curate_hops = _hop_nav(markup)
+        opened_search = _get(
+            base + "/curate?" + urlencode({"hop": "named_move", "show": "all"})
+        )
+        show_links = {
+            label: href
+            for href, label in _Page(opened_search).links
+            if label in {"All", "Techniques", "Concepts"}
+        }
+        techniques = _get(base + show_links["Techniques"])
 
     assert any(href == "/curate" and label == "Curate" for href, label in home.links)
     assert "Techniques/Concepts" in page.text
@@ -93,8 +110,23 @@ def test_curate_job_is_the_technique_queue(tmp_path):
     assert 'class="find-well"' in markup
     assert 'class="look"' in markup
     assert 'class="filter-bar"' in markup
+    assert 'class="hop-slot"' in markup
     assert 'class="hop-drawer"' in markup
-    assert '<ul class="queue">' in markup
+    assert 'class="hop-acc"' in markup
+    assert 'id="advanced-search"' in markup
+    assert 'class="hop-drawer" open' not in markup
+    assert 'class="hop-drawer" open' in opened_search
+    assert "hop=" not in show_links["Techniques"]
+    assert 'class="hop-drawer" open' not in techniques
+    look_at = markup.index('class="look"')
+    drawer_at = markup.index('id="advanced-search"')
+    filters_at = markup.index('class="filter-bar"')
+    assert look_at < drawer_at < filters_at
+    assert markup.index('class="hop-slot"') < drawer_at
+    assert curate_hops == _hop_nav(accept)
+    assert "volume" in curate_hops
+    assert "instructor" in curate_hops
+    assert 'class="queue-table"' in markup
     assert "Queue" in page.text
     assert "Coach-authored" in page.text
     assert "New technique" in page.text

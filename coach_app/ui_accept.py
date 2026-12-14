@@ -7,15 +7,17 @@ import re
 from pathlib import Path
 from urllib.parse import urlencode
 
-from flask import render_template
+from flask import render_template, request
 
 from coach_app.extracted_index import HOP_FIELDS, HOP_WALK_FILTERS, ExtractedIndex
+from coach_app.queue_select import batch_title, parse_index_pick, pick_token, queue_edit_form
 from coach_app.field_grid import (
+    ADVANCED_SEARCH_HOPS,
     TECHNIQUE_GRID as _HOP_CHOICES,
     join_hop_values,
-    render_technique_grid,
     split_hop_values,
 )
+from coach_app.queue_table import apply_sort, render_queue_table
 from coach_app.settings import extracted_index_path, transcript_folder, video_root
 
 _DEFAULT_HOP = "named_move"
@@ -37,14 +39,13 @@ def accept_body(
         hop_filters = _queue_hop_filters(fields)
         if index is not None:
             rows = _matching_rows(index, words, find, kind, hop_filters, fields)
-        sitting = _find_row(index, fields) if index is not None else None
+        sittings = _find_rows(index, fields) if index is not None else ()
+        sitting = sittings[0] if sittings else None
         siblings = ()
-        options: tuple[str, ...] = ()
         playback = None
         if index is not None and sitting is not None:
             siblings = index.siblings(sitting)
-            if sitting.kind == "technique":
-                options = _hop_options(index, fields)
+            if len(sittings) == 1:
                 playback = _playback_view(index, sitting)
         find_list = _queue(
             words,
@@ -56,7 +57,7 @@ def accept_body(
         )
         if partial:
             return find_list
-        window = _window(words, sitting, fields, siblings, options, playback, find=find)
+        window = _window(words, sittings, fields, siblings, playback, find=find)
     finally:
         if index is not None:
             index.close()
@@ -65,6 +66,18 @@ def accept_body(
         if find == "sentence"
         else "Words in the named move, steps, concept, instructor…"
     )
+    unreviewed = _text(fields, "unreviewed") == "1"
+    edit_hiddens = [("words", words)]
+    if find == "sentence":
+        edit_hiddens.append(("find", "sentence"))
+    if kind != "both":
+        edit_hiddens.append(("kind", kind))
+    if unreviewed:
+        edit_hiddens.append(("unreviewed", "1"))
+    for name, _label, _long in ADVANCED_SEARCH_HOPS:
+        for value in fields.get(name) or []:
+            if isinstance(value, str) and value:
+                edit_hiddens.append((name, value))
     return render_template(
         "accept_frame.html",
         section_class="panel sheet-behind" if sitting is not None else "panel",
@@ -73,6 +86,7 @@ def accept_body(
         words=words,
         find=find,
         placeholder=placeholder,
+        queue_edit=queue_edit_form("/accept", edit_hiddens),
         find_list=find_list,
         window=window,
     )
@@ -84,31 +98,33 @@ def post_accept(fields: dict[str, list[str]], *, embedder=None, chat=None) -> st
     action = _text(fields, "action")
     index = _open_index(embedder, chat)
     try:
-        row = _find_row(index, fields) if index is not None else None
+        rows = _find_rows(index, fields) if index is not None else ()
+        row = rows[0] if rows else None
         if index is None or row is None or action == "back":
             return _list_path(words, row, find=find)
         if action == "add_technique":
             created = index.add_unreviewed_technique(row)
-            return _sitting_path(words, created, fields, find=find)
+            return _sitting_path(words, (created,), fields, find=find)
         if action == "add_concept":
             created = index.add_unreviewed_concept(row)
-            return _sitting_path(words, created, fields, find=find)
-        edits = _edits(row, fields)
+            return _sitting_path(words, (created,), fields, find=find)
         if action == "save":
-            return_fields = fields if row.kind == "technique" else None
-            index.save(row, edits)
-            return _sitting_path(words, row, return_fields, find=find)
+            for item in rows:
+                index.save(item, _edits(item, fields, baseline=rows[0]))
+            return_fields = fields if any(item.kind == "technique" for item in rows) else None
+            return _sitting_path(words, rows, return_fields, find=find)
         if action in {"save_and_accept", "save_and_accept_yes"}:
-            if row.kind == "concept":
-                write_corpus = _text(fields, "write_back") == "yes"
-            else:
-                write_corpus = action == "save_and_accept_yes"
-            index.save_and_accept(
-                row,
-                edits,
-                write_back_corpus=write_corpus,
-                corpus_root=_corpus_root() if write_corpus else None,
-            )
+            for item in rows:
+                if item.kind == "concept":
+                    write_corpus = _text(fields, "write_back") == "yes"
+                else:
+                    write_corpus = action == "save_and_accept_yes"
+                index.save_and_accept(
+                    item,
+                    _edits(item, fields, baseline=rows[0]),
+                    write_back_corpus=write_corpus,
+                    corpus_root=_corpus_root() if write_corpus else None,
+                )
             return _list_path(words, row, hint=True, find=find)
         return _list_path(words, row, find=find)
     finally:
@@ -116,20 +132,28 @@ def post_accept(fields: dict[str, list[str]], *, embedder=None, chat=None) -> st
             index.close()
 
 
-def _window(words: str, row, fields, siblings, options, playback, *, find: str = "") -> str:
-    if row is None:
+def _window(words: str, rows, fields, siblings, playback, *, find: str = "") -> str:
+    rows = tuple(rows or ())
+    if not rows:
         return ""
+    row = rows[0]
     back = html.escape(_list_path(words, row, find=find), quote=True)
     hidden = _hidden(_identity_query(words, row, find=find))
+    hidden += _pick_hiddens(rows)
     href_for = lambda item: "/accept?" + urlencode(
         _identity_query(words, item, find=find)
     )
     if row.kind == "concept":
-        title = row.concept or "Concept"
-        body = _concept_field(row.concept) + _siblings(siblings, href_for)
+        single = row.concept or "Concept"
+    else:
+        single = row.named_move or "Technique"
+    title = batch_title(len(rows), single)
+    show_player = len(rows) == 1
+    player = _player_pane(playback) if show_player else ""
+    if row.kind == "concept":
+        body = _concept_field(row) + _siblings(siblings, href_for)
         yes = ""
     else:
-        title = row.named_move or "Technique"
         shown = _shown_steps(row)
         note = ""
         if shown != row.technique_steps:
@@ -139,10 +163,9 @@ def _window(words: str, row, fields, siblings, options, playback, *, find: str =
                 "Yes also writes it to the corpus.</p>\n"
             )
         body = (
-            f"{_technique_grid(row, fields, options)}"
+            f"{_technique_grid(row, fields)}"
             f"{note}"
             f"{_siblings(siblings, href_for)}\n"
-            f"{_playback_markup(playback)}\n"
         )
         yes = (
             '<button type="submit" name="action" value="save_and_accept_yes" data-leave>'
@@ -150,6 +173,7 @@ def _window(words: str, row, fields, siblings, options, playback, *, find: str =
         )
     form = (
         f'<form class="sitting" method="post" action="/accept" data-return="{back}">\n'
+        '<div class="sitting-main">\n'
         '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
         f'<h2 id="sitting-title">{html.escape(title)}</h2>\n'
         f"{_next_step()}"
@@ -159,31 +183,45 @@ def _window(words: str, row, fields, siblings, options, playback, *, find: str =
         '<button type="submit" name="action" value="save_and_accept" data-leave>'
         "Save and Accept</button>\n"
         f"{yes}"
+        "</div>\n"
+        f"{player}"
         "</form>\n"
     )
-    return render_template("catalog_window.html", state="is-open", body=form)
+    state = "is-open wide" if 'class="sitting-player"' in player else "is-open"
+    return render_template("catalog_window.html", state=state, body=form)
 
 
-def _technique_grid(row, fields, options) -> str:
-    chosen = {name: _chosen(fields, row, name) for name, _label, _long in _HOP_CHOICES}
-    if "main_ideas" in fields:
-        ideas = _raw(fields, "main_ideas")
-    else:
-        ideas = row.main_ideas or ""
-    if "technique_steps" in fields:
-        steps = _raw(fields, "technique_steps")
-    else:
-        steps = _shown_steps(row)
-    return render_technique_grid(
-        mode="index",
-        open_name=_open_hop(fields),
-        chosen=chosen,
-        options=list(options),
-        filter_query=_text(fields, "hop_q"),
-        steps_name="technique_steps",
-        steps_value=steps,
-        ideas_value=ideas,
+_ATTRIBUTE_FIELDS = _HOP_CHOICES + (
+    ("instructor", "Instructor", False),
+    ("instructional", "Instructional name", False),
+)
+
+
+def _technique_grid(row, fields=None, options=()) -> str:
+    del fields, options
+    ideas = row.main_ideas or ""
+    steps = _shown_steps(row)
+    return (
+        _attribute_inputs(row, _ATTRIBUTE_FIELDS)
+        + '<label for="main_ideas">Main ideas</label>\n'
+        + f'<textarea id="main_ideas" name="main_ideas">{html.escape(ideas)}</textarea>\n'
+        + '<label for="technique_steps">Steps</label>\n'
+        + f'<textarea id="technique_steps" name="technique_steps">{html.escape(steps)}</textarea>\n'
     )
+
+
+def _attribute_inputs(row, specs) -> str:
+    parts = ['<fieldset class="attributes">\n', "<legend>Attributes</legend>\n"]
+    for name, label, _long in specs:
+        value = getattr(row, name) or ""
+        parts.append(
+            f'<label for="attr-{html.escape(name, quote=True)}">{html.escape(label)}</label>\n'
+            f'<input id="attr-{html.escape(name, quote=True)}" '
+            f'name="{html.escape(name, quote=True)}" type="text" '
+            f'value="{html.escape(value, quote=True)}">\n'
+        )
+    parts.append("</fieldset>\n")
+    return "".join(parts)
 
 
 def _siblings(siblings, href_for) -> str:
@@ -214,22 +252,44 @@ def _playback_view(index, row):
     playback = index.resolve_playback(
         row, row.showings[0], video_root=video_root() or ""
     )
-    return playback, row.video_file
+    return playback, row.video_file, row.transcript_folder or ""
 
 
 def _playback_markup(view) -> str:
+    return _player_pane(view)
+
+
+def _player_pane(view) -> str:
     if view is None:
         return ""
-    playback, volume = view
+    playback, volume, folder = view
     stamp = _start_text(playback.speech_start)
-    if playback.available:
-        href = html.escape(playback.path.as_uri() + "#t=" + stamp, quote=True)
-        control = f'<a id="playback" href="{href}">Playback</a>'
-    else:
-        control = '<button type="button" id="playback">Playback</button>'
+    note = (
+        f'<p class="playback-note">{html.escape(stamp)} · {html.escape(volume)}</p>\n'
+    )
+    if not playback.available:
+        return (
+            '<div class="sitting-player-pane">\n'
+            '<p id="playback">Playback</p>\n'
+            f"{note}"
+            "</div>\n"
+        )
+    src = "/media?" + urlencode(
+        {"video_file": volume, "transcript_folder": folder}
+    )
     return (
-        f"{control}\n"
-        f'<p class="playback-note">{html.escape(stamp)} · {html.escape(volume)}</p>'
+        '<div class="sitting-player-pane">\n'
+        "<p>Playback</p>\n"
+        f'<video id="playback" class="sitting-player" controls playsinline '
+        f'preload="metadata" data-start="{html.escape(stamp, quote=True)}" '
+        f'src="{html.escape(src, quote=True)}"></video>\n'
+        "<script>(function(){var v=document.getElementById('playback');"
+        "if(!v)return;var t=Number(v.getAttribute('data-start'));"
+        "if(!t)return;function go(){if(Math.abs(v.currentTime-t)>0.25)v.currentTime=t;}"
+        "if(v.readyState>=1)go();else v.addEventListener('loadedmetadata',go);"
+        "})();</script>\n"
+        f"{note}"
+        "</div>\n"
     )
 
 
@@ -297,8 +357,9 @@ def _hop_options(index, fields) -> tuple[str, ...]:
 
 def _chips(rows, field: str) -> list[str]:
     found: dict[str, str] = {}
+    attr = "video_file" if field == "volume" else field
     for row in rows:
-        raw = getattr(row, field) or ""
+        raw = getattr(row, attr, "") or ""
         if not isinstance(raw, str) or not raw:
             continue
         key = raw.rstrip("*")
@@ -324,35 +385,52 @@ def _is_long(name: str) -> bool:
     return any(item[0] == name and item[2] for item in _HOP_CHOICES)
 
 
-def _concept_field(concept: str) -> str:
+def _concept_field(row) -> str:
+    concept = row.concept or ""
     return (
-        '<label for="concept">Concept</label>\n'
-        f'<textarea id="concept" name="concept">{html.escape(concept)}</textarea>\n'
-        '<fieldset>\n'
-        "<legend>Write back</legend>\n"
-        '<label><input type="radio" name="write_back" value="no" checked> No</label>\n'
-        '<label><input type="radio" name="write_back" value="yes"> Yes</label>\n'
-        "</fieldset>\n"
+        _attribute_inputs(
+            row,
+            (
+                ("instructor", "Instructor", False),
+                ("instructional", "Instructional name", False),
+            ),
+        )
+        + '<label for="concept">Concept</label>\n'
+        + f'<textarea id="concept" name="concept">{html.escape(concept)}</textarea>\n'
+        + "<fieldset>\n"
+        + "<legend>Write back</legend>\n"
+        + '<label><input type="radio" name="write_back" value="no" checked> No</label>\n'
+        + '<label><input type="radio" name="write_back" value="yes"> Yes</label>\n'
+        + "</fieldset>\n"
     )
 
 
-def _edits(row, fields: dict[str, list[str]]) -> dict[str, str]:
-    if row.kind == "concept":
-        if "concept" not in fields:
-            return {}
-        return {"concept": _raw(fields, "concept")}
-    edits: dict[str, str] = {}
-    if "technique_steps" in fields:
-        edits["technique_steps"] = _raw(fields, "technique_steps")
-    if "main_ideas" in fields:
-        edits["main_ideas"] = _raw(fields, "main_ideas")
-    for name in HOP_FIELDS:
+def _posted_text(fields: dict[str, list[str]], name: str) -> str | None:
+    if name not in fields:
+        return None
+    if name in HOP_FIELDS:
         values: list[str] = []
         for item in fields.get(name, []):
             if isinstance(item, str) and item.strip() and item not in values:
                 values.append(item)
-        if values:
-            edits[name] = join_hop_values(values)
+        return join_hop_values(values) if values else ""
+    return _raw(fields, name)
+
+
+def _edits(row, fields: dict[str, list[str]], *, baseline=None) -> dict[str, str]:
+    source = row if baseline is None else baseline
+    if row.kind == "concept":
+        names = ("concept", "instructor", "instructional")
+    else:
+        names = HOP_FIELDS + ("technique_steps", "main_ideas", "instructor", "instructional")
+    edits: dict[str, str] = {}
+    for name in names:
+        posted = _posted_text(fields, name)
+        if posted is None:
+            continue
+        current = getattr(source, name) or ""
+        if posted != current:
+            edits[name] = posted
     return edits
 
 
@@ -402,20 +480,61 @@ def _list_path(words: str, row=None, *, hint: bool = False, find: str = "") -> s
     return location
 
 
-def _sitting_path(words: str, row, fields=None, *, find: str = "") -> str:
+def _sitting_path(words: str, rows, fields=None, *, find: str = "") -> str:
+    if not isinstance(rows, (list, tuple)):
+        rows = (rows,)
+    row = rows[0]
     pairs = list(_identity_query(words, row, find=find).items())
+    for item in rows:
+        pairs.append(("pick", pick_token(item)))
     if fields and "hop" in fields:
         pairs.append(("hop", _open_hop(fields)))
     if fields and _text(fields, "hop_q"):
         pairs.append(("hop_q", _text(fields, "hop_q")))
     if fields:
-        for name in HOP_FIELDS:
+        for name, _label, _long in ADVANCED_SEARCH_HOPS:
             if name not in fields:
                 continue
             for value in fields[name]:
                 if isinstance(value, str) and value:
                     pairs.append((name, value))
     return "/accept?" + urlencode(pairs)
+
+
+def _pick_hiddens(rows) -> str:
+    parts = []
+    for row in rows:
+        parts.append(
+            '<input type="hidden" name="pick" value="'
+            + html.escape(pick_token(row), quote=True)
+            + '">'
+        )
+    return "\n".join(parts) + ("\n" if parts else "")
+
+
+def _find_rows(index, fields: dict[str, list[str]]):
+    if index is None:
+        return ()
+    found = []
+    seen = set()
+    for token in fields.get("pick") or []:
+        if not isinstance(token, str) or not token.strip():
+            continue
+        parsed = parse_index_pick(token)
+        if parsed is None:
+            continue
+        row = _find_row(index, parsed)
+        if row is None:
+            continue
+        key = _row_key(row)
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(row)
+    if found:
+        return tuple(found)
+    row = _find_row(index, fields)
+    return (row,) if row is not None else ()
 
 
 def _find_row(index, fields: dict[str, list[str]]):
@@ -431,17 +550,13 @@ def _find_row(index, fields: dict[str, list[str]]):
         array_index = int(index_raw)
     except ValueError:
         return None
-    for row in index.rows():
-        if row.kind != kind:
-            continue
-        if row.video_file != video or row.array_index != array_index:
-            continue
-        if float(row.chapter_start) != start:
-            continue
-        if title and row.chapter_title != title:
-            continue
-        return row
-    return None
+    return index.row_at(
+        video_file=video,
+        chapter_title=title,
+        chapter_start=start,
+        kind=kind,
+        array_index=array_index,
+    )
 
 
 def _queue(words: str, rows, fields, *, find: str = "", kind: str = "both", index=None) -> str:
@@ -463,32 +578,32 @@ def _queue(words: str, rows, fields, *, find: str = "", kind: str = "both", inde
         empty = "No matching techniques or concepts. " + index_note
     else:
         empty = ""
-    payload = []
-    for row in shown:
-        if row.kind == "concept":
-            label = row.concept or "Concept"
-        else:
-            label = row.named_move or row.chapter_title or "Technique"
-        payload.append(
+    table = render_queue_table(
+        "/accept",
+        fields,
+        [
             {
+                "row": row,
+                "pick": pick_token(row),
                 "opener": opener_id(row),
-                "href": "/accept?" + urlencode(_identity_query(words, row, find=find)),
-                "label": label,
-                "kind": row.kind,
             }
-        )
+            for row in shown
+        ],
+        empty_message=empty,
+        return_to=_request_path("/accept"),
+    )
     chips = _hop_chip_views(fields, words, find, kind)
     return render_template(
         "find_list.html",
-        rows=payload,
         empty_message=empty,
         hop_chips=chips,
-        hop_browse=_hop_browse(index, fields, visible) if index is not None else "",
-        hop_open=bool(hop_filters),
-        kind_tools=_kind_tools(kind),
+        hop_browse=_hop_browse(index, fields, visible),
+        hop_open=bool(hop_filters) or bool(_text(fields, "hop")),
+        kind_tools=_kind_tools(fields, words, find, kind),
         unreviewed=unreviewed,
         queue_count=total if words or hop_filters else None,
         queue_capped=capped,
+        queue_table=table,
     )
 
 
@@ -499,17 +614,52 @@ def _kind(fields) -> str:
     return "both"
 
 
-def _kind_tools(kind: str) -> list[dict[str, object]]:
-    return [
-        {"value": "both", "label": "All", "current": kind == "both"},
-        {"value": "techniques", "label": "Techniques", "current": kind == "techniques"},
-        {"value": "concepts", "label": "Concepts", "current": kind == "concepts"},
-    ]
+def _kind_tools(fields, words: str, find: str, kind: str) -> list[dict[str, object]]:
+    specs = (
+        ("both", "All"),
+        ("techniques", "Techniques"),
+        ("concepts", "Concepts"),
+    )
+    tools = []
+    for value, label in specs:
+        tools.append(
+            {
+                "value": value,
+                "label": label,
+                "current": kind == value,
+                "href": _kind_href(fields, words, find, value),
+            }
+        )
+    return tools
+
+
+def _kind_href(fields, words: str, find: str, kind_value: str) -> str:
+    """Kind links keep the search and selected hops, and leave Advanced Search closed."""
+    pairs: list[tuple[str, str]] = []
+    if words:
+        pairs.append(("words", words))
+    if find == "sentence":
+        pairs.append(("find", "sentence"))
+    if kind_value != "both":
+        pairs.append(("kind", kind_value))
+    if _text(fields, "unreviewed") == "1":
+        pairs.append(("unreviewed", "1"))
+    for key in ("sort", "dir"):
+        raw = _text(fields, key)
+        if raw:
+            pairs.append((key, raw))
+    for name, _label, _long in ADVANCED_SEARCH_HOPS:
+        for value in fields.get(name) or []:
+            if isinstance(value, str) and value.strip():
+                pairs.append((name, value))
+    if not pairs:
+        return "/accept"
+    return "/accept?" + urlencode(pairs)
 
 
 def _queue_hop_filters(fields) -> dict[str, list[str]]:
     filters: dict[str, list[str]] = {}
-    for name, _label, _long in _HOP_CHOICES:
+    for name, _label, _long in ADVANCED_SEARCH_HOPS:
         values = [
             item.strip()
             for item in fields.get(name, [])
@@ -551,11 +701,13 @@ def _matching_rows(index, words: str, find: str, kind: str, hop_filters, fields)
         else:
             found = index.keyword_search(words, kind=search_kind)
         if walked is None:
-            return found
+            return apply_sort(found, fields)
         keys = {_row_key(item) for item in walked}
-        return tuple(item for item in found if _row_key(item) in keys)
+        return apply_sort(
+            tuple(item for item in found if _row_key(item) in keys), fields
+        )
     if walked is not None:
-        return walked
+        return apply_sort(walked, fields)
     return ()
 
 
@@ -565,7 +717,7 @@ def _row_key(row) -> tuple:
 
 def _hop_chip_views(fields, words: str, find: str, kind: str) -> list[dict[str, str]]:
     chips = []
-    for name, label, _long in _HOP_CHOICES:
+    for name, label, _long in ADVANCED_SEARCH_HOPS:
         values = _queue_hop_filters(fields).get(name) or []
         for value in values:
             remaining = {
@@ -594,60 +746,91 @@ def _hop_chip_views(fields, words: str, find: str, kind: str) -> list[dict[str, 
     return chips
 
 
-def _hop_browse(index, fields, rows) -> str:
-    open_name = _open_hop(fields)
-    band = rows or index.hop_walk()
-    remaining = _chips(band, open_name)
+def hop_browse_markup(
+    index,
+    fields,
+    rows,
+    *,
+    hop_choices=None,
+    extra_hiddens=None,
+    hop_filters=None,
+) -> str:
+    """Accordion hop browse used by Accept and Curate Advanced Search."""
+    choices = hop_choices or ADVANCED_SEARCH_HOPS
+    names = {name for name, _label, _long in choices}
+    open_name = _last(fields, "hop")
+    if open_name not in names:
+        open_name = choices[0][0]
+    long = any(name == open_name and is_long for name, _label, is_long in choices)
+    selected = hop_filters if hop_filters is not None else _queue_hop_filters(fields)
+    walk = {
+        name: values
+        for name, values in selected.items()
+        if name in HOP_WALK_FILTERS
+    }
+    band = rows or ()
+    if index is not None and not band:
+        remaining = list(index.hop_values(open_name, **walk))
+        field_counts = index.hop_value_counts(
+            (name for name, _label, _long in choices), **walk
+        )
+    else:
+        remaining = _chips(band, open_name)
+        field_counts = {
+            name: len(_chips(band, name)) for name, _label, _long in choices
+        }
     needle = _text(fields, "hop_q").casefold()
-    if needle and _is_long(open_name):
+    if needle and long:
         remaining = [
             item
             for item in remaining
             if needle in item.casefold() or needle in item.rstrip("*").casefold()
         ]
     remaining_total = len(remaining)
-    if _is_long(open_name):
-        remaining = remaining[:20]
-    else:
-        remaining = remaining[:40]
-    field_views = []
-    for name, label, _long in _HOP_CHOICES:
-        count = len(_chips(band, name))
-        field_views.append(
-            {
-                "name": name,
-                "label": label,
-                "count": count,
-                "current": name == open_name,
-            }
-        )
-    hiddens = [{"name": "hop", "value": open_name}]
-    if _text(fields, "words"):
-        hiddens.append({"name": "words", "value": _text(fields, "words")})
-    find = _text(fields, "find")
-    if find == "sentence":
-        hiddens.append({"name": "find", "value": "sentence"})
-    kind = _kind(fields)
-    if kind != "both":
-        hiddens.append({"name": "kind", "value": kind})
-    if _text(fields, "unreviewed") == "1":
-        hiddens.append({"name": "unreviewed", "value": "1"})
-    for name, values in _queue_hop_filters(fields).items():
+    remaining = remaining[:20] if long else remaining[:40]
+    field_views = [
+        {
+            "name": name,
+            "label": label,
+            "count": field_counts[name],
+            "current": name == open_name,
+        }
+        for name, label, _long in choices
+    ]
+    hiddens = list(extra_hiddens or [])
+    hiddens.append({"name": "hop", "value": open_name})
+    for name, values in selected.items():
         if name == open_name:
             continue
         for value in values:
             hiddens.append({"name": name, "value": value})
+    open_label = next(label for name, label, _long in choices if name == open_name)
     return render_template(
         "hop_browse.html",
         fields=field_views,
-        long=_is_long(open_name),
+        long=long,
         open_name=open_name,
-        open_label=next(label for name, label, _long in _HOP_CHOICES if name == open_name),
+        open_label=open_label,
         hop_q=_text(fields, "hop_q"),
         remaining=remaining,
         remaining_total=remaining_total,
         hiddens=hiddens,
     )
+
+
+def _hop_browse(index, fields, rows) -> str:
+    extra = []
+    if _text(fields, "words"):
+        extra.append({"name": "words", "value": _text(fields, "words")})
+    find = _text(fields, "find")
+    if find == "sentence":
+        extra.append({"name": "find", "value": "sentence"})
+    kind = _kind(fields)
+    if kind != "both":
+        extra.append({"name": "kind", "value": kind})
+    if _text(fields, "unreviewed") == "1":
+        extra.append({"name": "unreviewed", "value": "1"})
+    return hop_browse_markup(index, fields, rows, extra_hiddens=extra)
 
 
 def _identity_query(words: str, row, *, find: str = "") -> dict[str, str]:
@@ -662,6 +845,11 @@ def _identity_query(words: str, row, *, find: str = "") -> dict[str, str]:
     if find == "sentence":
         query["find"] = "sentence"
     return query
+
+
+def _request_path(base: str) -> str:
+    query = request.query_string.decode() if request.query_string else ""
+    return base + (("?" + query) if query else "")
 
 
 def opener_id(row) -> str:

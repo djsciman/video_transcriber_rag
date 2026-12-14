@@ -10,6 +10,7 @@ SETTINGS_PATH_ENV = "COACH_APP_SETTINGS_PATH"
 EXTRACTED_INDEX_KEY = "extracted_index"
 VIDEO_ROOT_KEY = "video_root"
 TRANSCRIPT_FOLDER_KEY = "transcript_folder"
+QUEUE_COLUMNS_KEY = "queue_columns"
 
 
 def settings_path() -> Path:
@@ -47,6 +48,21 @@ def set_transcript_folder(location) -> None:
     _put(TRANSCRIPT_FOLDER_KEY, _clean(location))
 
 
+def queue_columns() -> tuple[str, ...]:
+    from coach_app.queue_table import DEFAULT_COLUMNS, parse_columns
+
+    raw = _load().get(QUEUE_COLUMNS_KEY)
+    parsed = parse_columns(raw)
+    return parsed or DEFAULT_COLUMNS
+
+
+def set_queue_columns(columns) -> None:
+    from coach_app.queue_table import DEFAULT_COLUMNS, parse_columns
+
+    parsed = parse_columns(columns)
+    _put_value(QUEUE_COLUMNS_KEY, list(parsed or DEFAULT_COLUMNS))
+
+
 def _clean(location) -> str | None:
     if location is None:
         return None
@@ -62,6 +78,10 @@ def _text(key: str) -> str | None:
 
 
 def _put(key: str, value: str | None) -> None:
+    _put_value(key, value)
+
+
+def _put_value(key: str, value) -> None:
     data = _load()
     if value is None:
         data.pop(key, None)

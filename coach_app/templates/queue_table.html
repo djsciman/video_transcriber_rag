@@ -1,0 +1,40 @@
+<div class="queue-table-tools">
+<button type="button" class="export-csv" data-export-csv>Export CSV</button>
+{{ column_picker|safe }}
+</div>
+{% if empty_message %}
+<p class="empty">{{ empty_message }}</p>
+{% endif %}
+<p class="helper">Select rows, then Edit. Click selects one. Ctrl+click adds or removes. Shift+click selects the range between two rows. Drag a column header to reorder.{% if extra_help %} {{ extra_help }}{% endif %}</p>
+<table class="queue-table">
+<thead>
+<tr>
+<th class="queue-check-col" data-field="_select"><span class="visually-hidden">Select</span></th>
+{% for header in headers %}
+<th data-field="{{ header.key }}"{% if header.sorted %} aria-sort="{% if header.desc %}descending{% else %}ascending{% endif %}"{% endif %}>
+<a href="{{ header.href }}">{{ header.label }}</a>
+</th>
+{% endfor %}
+</tr>
+</thead>
+<tbody class="queue">
+{% for row in rows %}
+<tr class="queue-row" data-pick="{{ row.pick }}"{% if row.status %} data-status="{{ row.status }}"{% endif %}>
+<td data-field="_select">
+<input form="queue-edit" class="queue-check" type="checkbox" name="pick" value="{{ row.pick }}">
+</td>
+{% for cell in row.cells %}
+<td data-field="{{ cell.key }}">
+{% if cell.key == 'name' %}
+<button type="button" class="queue-pick" id="{{ row.opener }}">{{ cell.value }}</button>
+{% else %}
+{{ cell.html|safe }}
+{% endif %}
+</td>
+{% endfor %}
+</tr>
+{% else %}
+<tr class="queue-empty"><td colspan="{{ 1 + headers|length }}"></td></tr>
+{% endfor %}
+</tbody>
+</table>

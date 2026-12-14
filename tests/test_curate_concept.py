@@ -14,7 +14,7 @@ from coach_app.extracted_index import ExtractedIndex
 from coach_app.placement import citations_for_design_mark, citations_for_lesson
 from coach_app.settings import set_extracted_index_path
 from coach_app.store import CuratedStore, EnrichmentNode, Lesson
-from tests.test_coach_app_shell import _Page, _get
+from tests.test_coach_app_shell import _Page, _get, edit_url
 from tests.test_extracted_index import _stub_embedder, _volume
 
 IDENTIFIER = "b2c3d4e5-f6a7-4890-bcde-123456789abc"
@@ -211,7 +211,7 @@ def _link(markup: str, label: str) -> str:
 
 def _open(base: str) -> str:
     queue = _get(base + "/curate?" + urlencode({"find": "hooks", "show": "concepts"}))
-    return _get(base + _link(queue, CONCEPT))
+    return _get(base + edit_url(queue, CONCEPT))
 
 
 def _decorators(citation) -> dict[str, object]:
@@ -235,7 +235,7 @@ def test_curate_concept_saves_each_catalog_home(tmp_path):
         opened = _open(base)
         assert 'role="dialog"' in opened
         assert "Link one named move, or add a system." in opened
-        href = _link(
+        href = edit_url(
             _get(base + "/curate?" + urlencode({"find": "hooks", "show": "concepts"})),
             CONCEPT,
         )

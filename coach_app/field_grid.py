@@ -15,6 +15,11 @@ TECHNIQUE_GRID = (
     ("move_type", "Type of move", False),
 )
 
+ADVANCED_SEARCH_HOPS = TECHNIQUE_GRID + (
+    ("instructor", "Instructor", True),
+    ("volume", "Volume", True),
+)
+
 HOP_OR = " OR "
 
 

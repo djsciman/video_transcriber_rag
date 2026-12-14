@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from coach_app.app import CoachApp
 from coach_app.extracted_index import ExtractedIndex
 from coach_app.store import CuratedStore
-from tests.test_coach_app_shell import _Page, _get
+from tests.test_coach_app_shell import _Page, _get, edit_url
 from tests.test_curate_named_move import (
     HIP_BUMP,
     NOTES,
@@ -43,7 +43,7 @@ def _rows(location):
 
 
 def _extracted_queue(markup: str) -> str:
-    return markup.split('<ul class="queue">', 1)[1].split("</ul>", 1)[0]
+    return markup.split('class="queue-table"', 1)[1].split("</table>", 1)[0]
 
 
 def _get_form(base: str, form: dict[str, object], **overrides: str) -> str:
@@ -72,7 +72,7 @@ def test_coach_creates_and_places_a_technique_outside_the_extracted_index(tmp_pa
         base = app.url.rstrip("/")
         home = _get(base + "/curate")
         section = home.split('id="curate-queue"', 1)[1].split("</section>", 1)[0]
-        queue_at = section.index('<ul class="queue"')
+        queue_at = section.index('class="queue-table"')
         control_at = section.index(">New technique<")
         assert queue_at < control_at
         tag = _button_tag(home, "New technique")
@@ -143,7 +143,7 @@ def test_coach_creates_and_places_a_technique_outside_the_extracted_index(tmp_pa
         assert drafted[0].volume is None
         assert drafted[0].showings == ()
 
-        href = next(link for link, label in _Page(created).links if label == NAME)
+        href = edit_url(created, NAME)
         sitting = _get(base + href)
         assert "Save placement" in sitting
         assert "The catalog stays closed until you search." in sitting

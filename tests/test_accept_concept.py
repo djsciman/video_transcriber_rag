@@ -1,13 +1,14 @@
 """Accept a concept from the same queue as a technique. Drive HTTP, then the row and corpus."""
 
 import json
+import re
 from urllib.parse import urlencode
 
 from coach_app.app import CoachApp
 from coach_app.extracted_index import ExtractedIndex
 from coach_app.settings import set_extracted_index_path, set_video_root
 from tests.test_accept_technique import IDENTIFIER_SHAPE, _SittingPage, _posted
-from tests.test_coach_app_shell import _Page, _get
+from tests.test_coach_app_shell import _Page, _get, edit_url
 from tests.test_extracted_index import VIDEO_FILE, _stub_embedder, _volume
 
 HOOKS = "Keep both hooks in."
@@ -56,9 +57,8 @@ def _concept_form(markup: str) -> dict[str, object]:
 
 
 def _open_concept(base: str, words: str, label: str) -> str:
-    queue = _Page(_get(base + "/accept?" + urlencode({"words": words})))
-    href = next(href for href, text in queue.links if text == label)
-    return _get(base + href)
+    queue = _get(base + "/accept?" + urlencode({"words": words}))
+    return _get(base + edit_url(queue, label))
 
 
 def _rows(location):
@@ -70,12 +70,8 @@ def _rows(location):
 
 
 def _queue_labels(base: str, words: str) -> list[str]:
-    page = _Page(_get(base + "/accept?" + urlencode({"words": words})))
-    return [
-        label
-        for href, label in page.links
-        if "video_file=" in href and href.startswith("/accept?")
-    ]
+    markup = _get(base + "/accept?" + urlencode({"words": words}))
+    return re.findall(r'class="queue-pick"[^>]*>([^<]+)', markup)
 
 
 def test_accept_concept_writes_back_or_leaves_the_corpus_slot(tmp_path, monkeypatch):

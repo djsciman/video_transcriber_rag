@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 from coach_app.extracted_index import ExtractedIndex
 
 VIDEO_FILE = "Butterfly by Marcelo Garcia - S01E01 - Volume 1.mp4"
@@ -98,6 +100,54 @@ def test_ingest_process_and_introduction_concept():
     assert concept.end_position == ""
     assert concept.chapter_title == "INTRODUCTION"
     assert concept.array_index == 0
+
+
+def test_second_open_does_not_rebuild_fts(tmp_path, monkeypatch):
+    location = tmp_path / "extracted.sqlite"
+    index = ExtractedIndex.open(location, embedder=_stub_embedder)
+    index.ingest_chapter(_volume(), _process_chapter())
+    index.close()
+    rebuilt: list[str] = []
+    real_connect = sqlite3.connect
+
+    def connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        conn.set_trace_callback(
+            lambda sql: rebuilt.append(sql) if "rebuild" in sql else None
+        )
+        return conn
+
+    monkeypatch.setattr("coach_app.extracted_index.sqlite3.connect", connect)
+    later = ExtractedIndex.open(location, embedder=_stub_embedder)
+    later.close()
+    assert rebuilt == []
+
+
+def test_hop_values_include_instructor_and_volume():
+    index = ExtractedIndex(embedder=_stub_embedder)
+    index.ingest_chapter(_volume(), _process_chapter())
+    assert index.hop_values("instructor") == ("Marcelo Garcia",)
+    assert index.hop_values("volume") == (VIDEO_FILE,)
+    assert "Butterfly sweep" in index.hop_values("named_move")
+    assert index.hop_value_count("instructor") == 1
+    assert index.hop_value_count("volume") == 1
+    assert index.hop_value_count("named_move") == len(index.hop_values("named_move"))
+
+
+def test_row_at_loads_one_technique():
+    index = ExtractedIndex(embedder=_stub_embedder)
+    index.ingest_chapter(_volume(), _process_chapter())
+    row = index.rows()[0]
+    found = index.row_at(
+        video_file=row.video_file,
+        chapter_title=row.chapter_title,
+        chapter_start=row.chapter_start,
+        kind=row.kind,
+        array_index=row.array_index,
+    )
+    assert found is not None
+    assert found.named_move == row.named_move
+    assert found.instructor == row.instructor
 
 
 def test_empty_techniques_add_no_technique_row():

@@ -9,12 +9,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
-from flask import Flask, redirect, render_template, request
+from flask import Flask, abort, redirect, render_template, request, send_file
 from werkzeug.serving import make_server
 
+from coach_app.citations import resolve_video_playback
 from coach_app.settings import (
     extracted_index_path,
     set_extracted_index_path,
+    set_queue_columns,
     transcript_folder as saved_transcript_folder,
     video_root as saved_video_root,
 )
@@ -98,10 +100,23 @@ def post_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
 
 
 def save_settings(store: CuratedStore, fields: dict[str, list[str]]) -> str:
-    store.set_video_root(_optional(fields.get("video_root", [""])[0]))
-    store.set_transcript_folder(_optional(fields.get("transcript_folder", [""])[0]))
+    if "video_root" in fields:
+        store.set_video_root(_optional(fields.get("video_root", [""])[0]))
+    if "transcript_folder" in fields:
+        store.set_transcript_folder(_optional(fields.get("transcript_folder", [""])[0]))
     if "extracted_index" in fields:
         set_extracted_index_path(_optional(fields.get("extracted_index", [""])[0]))
+    if "queue_column" in fields:
+        set_queue_columns(fields.get("queue_column") or [])
+    target = _optional((fields.get("return_to") or [""])[0]) if "return_to" in fields else None
+    if (
+        target
+        and target.startswith("/")
+        and not target.startswith("//")
+        and "://" not in target
+        and "\\" not in target
+    ):
+        return target
     return "/"
 
 
@@ -249,6 +264,16 @@ def _flask_app(coach: CoachApp) -> Flask:
     flask_app.config["DEBUG"] = False
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
 
+    @flask_app.route("/media", methods=["GET"])
+    def media():
+        path = _media_path(
+            request.args.get("video_file", ""),
+            request.args.get("transcript_folder", ""),
+        )
+        if path is None:
+            abort(404)
+        return send_file(path, conditional=True)
+
     @flask_app.route("/", defaults={"subpath": ""}, methods=["GET", "POST"])
     @flask_app.route("/<path:subpath>", methods=["GET", "POST"])
     def dispatch(subpath: str):
@@ -266,6 +291,37 @@ def _flask_app(coach: CoachApp) -> Flask:
         return _call_get(screen, coach, fields)
 
     return flask_app
+
+
+def _media_path(video_file: str, folder: str) -> Path | None:
+    if not isinstance(video_file, str) or not isinstance(folder, str):
+        return None
+    video_file = video_file.strip()
+    folder = folder.strip()
+    if not video_file:
+        return None
+    video = Path(video_file)
+    transcript = Path(folder)
+    if video.is_absolute() or transcript.is_absolute():
+        return None
+    if ".." in video.parts or ".." in transcript.parts:
+        return None
+    root_raw = saved_video_root()
+    if not root_raw:
+        return None
+    root = Path(root_raw).resolve()
+    path, _start, available = resolve_video_playback(
+        video_root=root,
+        transcript_folder=folder,
+        video_file=video_file,
+        speech_start=0,
+    )
+    if not available:
+        return None
+    resolved = path.resolve()
+    if resolved != root and root not in resolved.parents:
+        return None
+    return resolved
 
 
 def _durable_store_location(location: Path) -> Path:

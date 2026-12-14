@@ -17,7 +17,7 @@ from tests.test_accept_technique import (
     _posted,
     _sitting_form,
 )
-from tests.test_coach_app_shell import _Page, _get, _post
+from tests.test_coach_app_shell import _Page, _get, _post, edit_url, queue_labels
 from tests.test_curate_named_move import (
     _Placement,
     _catalog,
@@ -47,11 +47,7 @@ def _seed(tmp_path, *, steps=None, concept=CONCEPT):
 
 
 def _labels(markup: str) -> list[str]:
-    return [
-        label
-        for href, label in _Page(markup).links
-        if href.startswith("/accept?") and "video_file=" in href
-    ]
+    return queue_labels(markup)
 
 
 def _buttons(markup: str) -> list[str]:
@@ -88,7 +84,7 @@ def test_add_concept_sibling_and_concept_sitting_lists_siblings(tmp_path):
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")
         queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
-        href = next(href for href, label in _Page(queue).links if label == CONCEPT)
+        href = edit_url(queue, CONCEPT)
         opened = _get(base + href)
         assert ">Siblings<" in opened
         assert "Butterfly sweep" in opened.split('class="siblings"', 1)[1]
@@ -140,7 +136,7 @@ def test_accept_and_new_technique_share_the_field_grid(tmp_path):
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")
         queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
-        href = next(href for href, label in _Page(queue).links if label == "Butterfly sweep")
+        href = edit_url(queue, "Butterfly sweep")
         accept = _get(base + href)
         dialog = accept.split('role="dialog"', 1)[1]
         for label in labels:
@@ -162,7 +158,7 @@ def test_arrows_move_in_the_queue_and_escape_returns_to_the_curate_opener(tmp_pa
             assert key in script
         assert "ul.queue" in script
         curate = _get(base + "/curate?" + urlencode({"find": "Butterfly"}))
-        href = next(href for href, label in _Page(curate).links if "Butterfly" in label)
+        href = edit_url(curate, "Butterfly sweep")
         opened = _get(base + href)
         form = next(item for item in _Placement(opened).forms if item["data_return"])
         opener = form["data_return"].rsplit("#", 1)[-1]
@@ -178,7 +174,7 @@ def test_unreviewed_curate_row_accepts_in_place_and_a_concept_is_not_bounced(tmp
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")
         queue = _get(base + "/curate?" + urlencode({"find": "Butterfly"}))
-        href = next(href for href, label in _Page(queue).links if label == "Butterfly sweep")
+        href = edit_url(queue, "Butterfly sweep")
         opened = _get(base + href)
         dialog = opened.split('role="dialog"', 1)[1]
         assert 'name="named_move"' in dialog or ">Name<" in dialog
@@ -194,7 +190,7 @@ def test_unreviewed_curate_row_accepts_in_place_and_a_concept_is_not_bounced(tmp
         assert 'role="dialog"' in accepted
 
         concept_queue = _get(base + "/curate?" + urlencode({"find": "reshoot", "show": "concepts"}))
-        concept_href = next(href for href, label in _Page(concept_queue).links if label == CONCEPT)
+        concept_href = edit_url(concept_queue, CONCEPT)
         concept_open = _get(base + concept_href)
         assert ">Siblings<" in concept_open
         assert 'name="write_back"' in concept_open
@@ -222,9 +218,9 @@ def test_multi_value_hop_is_stored_and_a_starred_chip_stays_one_value(tmp_path):
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")
         queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
-        href = next(href for href, label in _Page(queue).links if label == "Butterfly sweep")
+        href = edit_url(queue, "Butterfly sweep")
         opened = _get(base + href)
-        assert "multiple" in opened
+        assert 'name="start_position"' in opened
         form = _sitting_form(opened)
         pairs = [(key, value) for key, value in form["inputs"].items() if key != "start_position"]
         pairs.append(("start_position", "butterfly-guard"))
@@ -286,7 +282,7 @@ def test_yes_writes_steps_to_the_transcript_folder_not_the_video_root(tmp_path, 
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")
         queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
-        href = next(href for href, label in _Page(queue).links if "Butterfly" in label)
+        href = edit_url(queue, "Butterfly sweep")
         opened = _get(base + href)
         _posted(base, _sitting_form(opened), technique_steps=presented, action="save_and_accept")
         held = json.loads(corpus.read_text(encoding="utf-8"))
@@ -323,11 +319,16 @@ def test_find_list_swaps_a_fragment_and_alpine_filters_without_a_cdn(tmp_path):
         assert 'id="find-list"' in fragment
         assert "<h1>" not in fragment
         assert 'class="hop-chips"' not in fragment
-        curate = _get(base + "/curate?volume=kept")
+        curate = _get(base + "/curate?named_move=kept")
         assert 'hx-target="#find-list"' in curate
-        chips_at = curate.index('class="hop-chips"')
         list_at = curate.index('id="find-list"')
-        assert chips_at < list_at
+        chips_at = curate.index('class="hop-chips"')
+        drawer_at = curate.index('id="advanced-search"')
+        filters_at = curate.index('class="filter-bar"')
+        assert list_at < chips_at < drawer_at < filters_at
+        accept = _get(base + "/accept")
+        assert accept.index('class="look"') < accept.index('id="advanced-search"') < accept.index('class="queue-tools"')
+        assert curate.index('class="look"') < drawer_at < filters_at
         htmx = _get(base + "/static/htmx.min.js")
         alpine = _get(base + "/static/alpine.min.js")
         assert "htmx" in htmx
