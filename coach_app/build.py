@@ -6,7 +6,12 @@ from dataclasses import dataclass, replace
 
 from coach_app.briefing import BriefingAdvisor, DisagreementSide
 from coach_app.design import DesignSession, sample_tight_waist
-from coach_app.placement import citations_for_design_mark, citations_for_lesson
+from coach_app.placement import (
+    carried_concept_ids,
+    citations_for_design_mark,
+    citations_for_lesson,
+    without_concept_picks,
+)
 from coach_app.store import Class, Lesson, PackedClass, Unit, system_members
 from coach_app.topics import same_ruleset_citations
 
@@ -168,7 +173,7 @@ def _glue_marks(store, session, advisor, marks, disagreement) -> tuple[Lesson, .
             Lesson(
                 kind="drill",
                 target=mark.target,
-                citations=citations,
+                citations=without_concept_picks(store, citations),
                 partner_job=job,
             )
         )
@@ -176,30 +181,41 @@ def _glue_marks(store, session, advisor, marks, disagreement) -> tuple[Lesson, .
 
 
 def _citations_for(store, session, mark) -> tuple[str, ...]:
+    chosen = tuple(
+        citation_id
+        for target, citation_id in session.chosen_citations
+        if target == mark.target
+    )
     if mark.kind == "named move":
-        chosen = tuple(
-            citation_id
-            for named_move_id, citation_id in session.chosen_citations
-            if named_move_id == mark.target
-        )
         if chosen:
             return chosen
-        linked = _same_ruleset_linked(
-            store, session, citations_for_design_mark(store, mark.target)
-        )
-        node = store.enrichment_node(mark.target)
-        systems = tuple(
-            store.enrichment_node(item.target)
-            for item in session.marks
-            if item.kind == "system"
-        )
-        specific = tuple(
-            citation
-            for citation in linked
-            if node is not None and _is_specific(citation, node, systems)
-        )
-        pool = specific or linked
-        return (pool[0].id,) if pool else ()
+        return _fallback_named(store, session, mark)
+    base = chosen if chosen else _fallback_system(store, session, mark)
+    if mark.kind == "system":
+        return base + carried_concept_ids(store, mark.target, base)
+    return base
+
+
+def _fallback_named(store, session, mark) -> tuple[str, ...]:
+    linked = _same_ruleset_linked(
+        store, session, citations_for_design_mark(store, mark.target)
+    )
+    node = store.enrichment_node(mark.target)
+    systems = tuple(
+        store.enrichment_node(item.target)
+        for item in session.marks
+        if item.kind == "system"
+    )
+    specific = tuple(
+        citation
+        for citation in linked
+        if node is not None and _is_specific(citation, node, systems)
+    )
+    pool = specific or linked
+    return (pool[0].id,) if pool else ()
+
+
+def _fallback_system(store, session, mark) -> tuple[str, ...]:
     linked = _same_ruleset_linked(
         store, session, citations_for_lesson(store, mark.target)
     )

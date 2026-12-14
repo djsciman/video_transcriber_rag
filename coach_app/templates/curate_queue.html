@@ -1,0 +1,26 @@
+<div id="find-list">
+<h3 class="queue-heading">Queue{% if queue_count is not none %} · {{ queue_count }}{% if queue_capped %} · showing 40{% endif %}{% endif %}</h3>
+{% if empty_message %}
+<p class="empty">{{ empty_message }}</p>
+{% endif %}
+<p class="helper">Open one row. Unreviewed opens Accept. Accepted opens Curate.</p>
+<ul class="queue">
+{% for row in rows %}
+<li class="queue-row">
+{% if row.status == "unreviewed" %}
+<span class="pill pill-flag">unreviewed</span>
+{% else %}
+<span class="pill pill-ok">accepted</span>
+{% endif %}
+<span class="queue-kind">{{ row.kind }}</span>
+{% if row.ruleset %}
+<span class="pill">{{ row.ruleset }}</span>
+{% endif %}
+<a id="{{ row.opener }}" href="{{ row.href }}">{{ row.label }}</a>
+{% if row.meta %}
+<div class="meta">{{ row.meta }}</div>
+{% endif %}
+</li>
+{% endfor %}
+</ul>
+</div>

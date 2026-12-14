@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+import json
+import pickle
+import re
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 from coach_app.citations import (
@@ -18,6 +21,21 @@ from coach_app.enrichment import (
     occupancy_for,
     unify_seed,
 )
+
+UNIQUE_IDENTIFIER_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
+
+
+def canonical_unique_identifier(value) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    return text if UNIQUE_IDENTIFIER_RE.fullmatch(text) else ""
+
+
+def _plain(value) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 @dataclass(frozen=True)
@@ -48,7 +66,7 @@ class Playback:
 
 @dataclass(frozen=True)
 class Citation:
-    movement: str
+    movement: str = ""
     instructor: str | None = None
     instructional: str | None = None
     volume: str | None = None
@@ -56,8 +74,45 @@ class Citation:
     cleaned_statement: str | None = None
     step_bullets: tuple[str, ...] = ()
     showings: tuple[Showing, ...] = ()
+    unique_identifier: str = ""
     named_move_id: str = ""
+    system_ids: tuple[str, ...] = ()
+    coach_notes: str = ""
+    ruleset: str = ""
+    start_occupancy: str = ""
+    start_position: str = ""
+    end_occupancy: str = ""
+    end_position: str = ""
+    move_type: str = ""
+    main_ideas: str = ""
+    steps: str = ""
     id: str = ""
+
+
+def coach_authored(citation: Citation | None) -> bool:
+    """A coach-authored curated technique holds its teaching body and no citation."""
+    if not isinstance(citation, Citation):
+        return False
+    return (
+        not citation.unique_identifier
+        and not citation.instructor
+        and not citation.instructional
+        and not citation.volume
+        and not citation.chapter
+        and not citation.showings
+        and bool(citation.movement)
+    )
+
+
+def _citation_from_record(record: Citation) -> Citation:
+    present = getattr(record, "__dict__", {})
+    kwargs = {}
+    for field in fields(Citation):
+        if field.name in present:
+            kwargs[field.name] = present[field.name]
+        else:
+            kwargs[field.name] = field.default
+    return Citation(**kwargs)
 
 
 @dataclass(frozen=True)
@@ -179,9 +234,26 @@ class CuratedStore:
         self._unit_histories: dict[str, UnitHistory] = {}
         self._next_id = 1
         self._seed_imported = False
+        self._location = None
+        self._hold_persist = False
+        self._design_sessions = {}
+        self._sheets = {}
+        self._current_topic = None
+
+    @classmethod
+    def open(cls, location) -> CuratedStore:
+        """Load a persisted store; the first runtime imports the consensus seed."""
+        store = cls()
+        store._location = Path(location)
+        store._location.mkdir(parents=True, exist_ok=True)
+        store._restore()
+        if not store._seed_imported:
+            store._import_committed_seed()
+        return store
 
     def put_instructional(self, instructional: Instructional) -> Instructional:
         self._instructionals[instructional.name] = instructional
+        self._persist()
         return instructional
 
     def instructional(self, name: str) -> Instructional | None:
@@ -192,6 +264,7 @@ class CuratedStore:
 
     def put_volume(self, volume: Volume) -> Volume:
         self._volumes[(volume.instructional, volume.video_file_name)] = volume
+        self._persist()
         return volume
 
     def volume(self, instructional: str, video_file_name: str) -> Volume | None:
@@ -201,7 +274,138 @@ class CuratedStore:
         return tuple(self._volumes.values())
 
     def put_citation(self, citation: Citation) -> Citation:
+        ident = canonical_unique_identifier(citation.unique_identifier)
+        if citation.unique_identifier.strip() and not ident:
+            raise ValueError("Curated techniques point at a canonical unique identifier")
+        system_ids = tuple(
+            str(item).strip()
+            for item in (citation.system_ids or ())
+            if str(item).strip()
+        )
+        if ident:
+            citation = replace(
+                citation,
+                unique_identifier=ident,
+                movement="",
+                instructor=None,
+                instructional=None,
+                volume=None,
+                chapter=None,
+                cleaned_statement=None,
+                step_bullets=(),
+                showings=(),
+                system_ids=system_ids,
+                ruleset="",
+                start_occupancy="",
+                start_position="",
+                end_occupancy="",
+                end_position="",
+                move_type="",
+                main_ideas="",
+                steps="",
+            )
+        else:
+            citation = replace(citation, unique_identifier="", system_ids=system_ids)
         return self._put_identified(self._citations, citation)
+
+    def curate(
+        self,
+        unique_identifier: str,
+        *,
+        named_move_id: str = "",
+        system_ids: tuple[str, ...] = (),
+        coach_notes: str = "",
+    ) -> Citation:
+        ident = canonical_unique_identifier(unique_identifier)
+        if not ident:
+            raise ValueError("Curate needs a canonical unique identifier")
+        named = str(named_move_id or "").strip()
+        systems = tuple(
+            dict.fromkeys(str(item).strip() for item in system_ids if str(item).strip())
+        )
+        if named and systems:
+            raise ValueError(
+                "A curated record has one named-move link or catalog systems, not both."
+            )
+        for system_id in systems:
+            node = self.enrichment_node(system_id)
+            if node is None or node.kind != "system":
+                raise ValueError("Catalog systems are system records.")
+        return self.put_citation(
+            Citation(
+                unique_identifier=ident,
+                named_move_id=named,
+                system_ids=systems,
+                coach_notes=coach_notes,
+            )
+        )
+
+    def clear_catalog_home(self, citation_id: str) -> Citation | None:
+        """Drop every catalog home on this record. Lesson pointers stay."""
+        citation = self._citations.get(citation_id)
+        if citation is None:
+            return None
+        updated = replace(citation, named_move_id="", system_ids=())
+        self._citations[updated.id] = updated
+        self._persist()
+        return updated
+
+    def curate_authored(
+        self,
+        *,
+        name: str,
+        ruleset: str = "",
+        start_occupancy: str = "",
+        start_position: str = "",
+        end_occupancy: str = "",
+        end_position: str = "",
+        move_type: str = "",
+        main_ideas: str = "",
+        steps: str = "",
+    ) -> Citation:
+        """Store a coach-authored teaching body. It has no unique identifier and no citation."""
+        title = name.strip() if isinstance(name, str) else ""
+        if not title:
+            raise ValueError("Enter a name before Curate.")
+        body = steps if isinstance(steps, str) else ""
+        kept = body.strip()
+        lines = tuple(line.strip() for line in kept.splitlines() if line.strip())
+        return self.put_citation(
+            Citation(
+                movement=title,
+                ruleset=_plain(ruleset),
+                start_occupancy=_plain(start_occupancy),
+                start_position=_plain(start_position),
+                end_occupancy=_plain(end_occupancy),
+                end_position=_plain(end_position),
+                move_type=_plain(move_type),
+                main_ideas=_plain(main_ideas),
+                steps=kept,
+                step_bullets=lines,
+            )
+        )
+
+    def place_authored(
+        self,
+        citation_id: str,
+        *,
+        named_move_id: str = "",
+        coach_notes: str = "",
+    ) -> Citation:
+        """Store decorators on a coach-authored technique. Does not copy an index row."""
+        existing = self.citation(citation_id)
+        if not coach_authored(existing):
+            raise ValueError("Place a coach-authored technique")
+        notes = coach_notes if isinstance(coach_notes, str) else ""
+        link = named_move_id.strip() if isinstance(named_move_id, str) else ""
+        return self.put_citation(
+            replace(
+                existing,
+                named_move_id=link,
+                coach_notes=notes,
+                unique_identifier="",
+            )
+        )
 
     def citation(self, citation_id: str) -> Citation | None:
         return self._citations.get(citation_id)
@@ -270,11 +474,33 @@ class CuratedStore:
             cleaned_statement=cleaned,
         )
         self._citations[updated.id] = updated
+        self._persist()
         return updated
 
     def remove(self, citation) -> None:
         citation_id = citation.id if isinstance(citation, Citation) else citation
         self._citations.pop(citation_id, None)
+        self._persist()
+
+    def set_video_root(self, video_root) -> None:
+        from coach_app.settings import set_video_root as save_video_root
+
+        save_video_root(video_root)
+
+    def video_root(self) -> str | None:
+        from coach_app.settings import video_root as saved_video_root
+
+        return saved_video_root()
+
+    def set_transcript_folder(self, transcript_folder) -> None:
+        from coach_app.settings import set_transcript_folder as save_transcript_folder
+
+        save_transcript_folder(transcript_folder)
+
+    def transcript_folder(self) -> str | None:
+        from coach_app.settings import transcript_folder as saved_transcript_folder
+
+        return saved_transcript_folder()
 
     def resolve_playback(
         self,
@@ -294,6 +520,7 @@ class CuratedStore:
 
     def put_topic(self, topic: Topic) -> Topic:
         self._topics[(topic.name, topic.ruleset)] = topic
+        self._persist()
         return topic
 
     def topic(self, name: str, ruleset: str) -> Topic | None:
@@ -323,12 +550,14 @@ class CuratedStore:
                 and history.unit.topic_ruleset == ruleset
             ):
                 self._unit_histories.pop(history.id, None)
+        self._persist()
 
     def put_other_ruleset_choice(
         self, choice: OtherRulesetChoice
     ) -> OtherRulesetChoice:
         key = (choice.topic_name, choice.topic_ruleset, choice.instructional)
         self._other_ruleset[key] = choice
+        self._persist()
         return choice
 
     def other_ruleset_choice(
@@ -344,6 +573,7 @@ class CuratedStore:
             set_aside.earlier_topic_ruleset,
         )
         self._set_asides[key] = set_aside
+        self._persist()
         return set_aside
 
     def set_asides(self, topic_name: str, topic_ruleset: str) -> tuple[SetAside, ...]:
@@ -364,6 +594,7 @@ class CuratedStore:
             (topic_name, topic_ruleset, earlier_topic_name, earlier_topic_ruleset),
             None,
         )
+        self._persist()
 
     def put_enrichment_node(self, node: EnrichmentNode) -> EnrichmentNode:
         return self._put_identified(self._enrichment_nodes, self._with_occupancy(node))
@@ -377,65 +608,70 @@ class CuratedStore:
     def import_enrichment_seed(self, seed: dict) -> None:
         if self._seed_imported:
             return
-        catalog = unify_seed(seed)
-        positions = {item["id"]: item for item in catalog["positions"]}
-        submissions = {item["id"]: item for item in catalog["submissions"]}
-        for item in catalog["positions"]:
-            self.put_enrichment_node(
-                EnrichmentNode(
-                    kind="position",
-                    name=item["label"],
-                    id=item["id"],
-                    family=item.get("family") or "other",
-                    aliases=aliases_of(item),
-                    cross_refs=names_from_cross_refs(item),
-                )
-            )
-        for item in catalog["submissions"]:
-            self.put_enrichment_node(
-                EnrichmentNode(
-                    kind="submission",
-                    name=item["label"],
-                    id=item["id"],
-                    aliases=aliases_of(item),
-                    cross_refs=names_from_cross_refs(item),
-                )
-            )
-        for item in catalog["move_types"]:
-            self.put_enrichment_node(
-                EnrichmentNode(
-                    kind="type of move",
-                    name=item["label"],
-                    id=item["id"],
-                )
-            )
-        for path in catalog["paths"]:
-            start_family = family_of(positions, path["start"])
-            end_id = path["end"]
-            end_kind = "submission" if end_id in submissions else "position"
-            end_family = family_of(positions, end_id)
-            start_side, end_side = occupancy_for(
-                path["move_type"], start_family, end_kind, end_family
-            )
-            for leaf in path.get("leaves") or ():
+        self._hold_persist = True
+        try:
+            catalog = unify_seed(seed)
+            positions = {item["id"]: item for item in catalog["positions"]}
+            submissions = {item["id"]: item for item in catalog["submissions"]}
+            for item in catalog["positions"]:
                 self.put_enrichment_node(
                     EnrichmentNode(
-                        kind="named move",
-                        name=leaf["name"],
-                        id=self._named_move_id(
-                            path["start"], path["move_type"], end_id, leaf["name"]
-                        ),
-                        ruleset=leaf.get("ruleset") or "both",
-                        start_id=path["start"],
-                        type_of_move=path["move_type"],
-                        end_id=end_id,
-                        start_occupancy=start_side,
-                        end_occupancy=end_side,
-                        aliases=aliases_of(leaf),
-                        cross_refs=names_from_cross_refs(leaf),
+                        kind="position",
+                        name=item["label"],
+                        id=item["id"],
+                        family=item.get("family") or "other",
+                        aliases=aliases_of(item),
+                        cross_refs=names_from_cross_refs(item),
                     )
                 )
-        self._seed_imported = True
+            for item in catalog["submissions"]:
+                self.put_enrichment_node(
+                    EnrichmentNode(
+                        kind="submission",
+                        name=item["label"],
+                        id=item["id"],
+                        aliases=aliases_of(item),
+                        cross_refs=names_from_cross_refs(item),
+                    )
+                )
+            for item in catalog["move_types"]:
+                self.put_enrichment_node(
+                    EnrichmentNode(
+                        kind="type of move",
+                        name=item["label"],
+                        id=item["id"],
+                    )
+                )
+            for path in catalog["paths"]:
+                start_family = family_of(positions, path["start"])
+                end_id = path["end"]
+                end_kind = "submission" if end_id in submissions else "position"
+                end_family = family_of(positions, end_id)
+                start_side, end_side = occupancy_for(
+                    path["move_type"], start_family, end_kind, end_family
+                )
+                for leaf in path.get("leaves") or ():
+                    self.put_enrichment_node(
+                        EnrichmentNode(
+                            kind="named move",
+                            name=leaf["name"],
+                            id=self._named_move_id(
+                                path["start"], path["move_type"], end_id, leaf["name"]
+                            ),
+                            ruleset=leaf.get("ruleset") or "both",
+                            start_id=path["start"],
+                            type_of_move=path["move_type"],
+                            end_id=end_id,
+                            start_occupancy=start_side,
+                            end_occupancy=end_side,
+                            aliases=aliases_of(leaf),
+                            cross_refs=names_from_cross_refs(leaf),
+                        )
+                    )
+            self._seed_imported = True
+        finally:
+            self._hold_persist = False
+            self._persist()
 
     def search_enrichment(self, query: str) -> tuple[EnrichmentNode, ...]:
         needle = query.strip().casefold()
@@ -486,6 +722,7 @@ class CuratedStore:
         node = self._enrichment_nodes[node_id]
         renamed = replace(node, name=name)
         self._enrichment_nodes[node_id] = renamed
+        self._persist()
         return renamed
 
     def move_enrichment_node(
@@ -507,6 +744,7 @@ class CuratedStore:
         )
         moved = self._with_occupancy(moved)
         self._enrichment_nodes[node_id] = moved
+        self._persist()
         return moved
 
     def delete_enrichment_node(self, node_id: str) -> None:
@@ -529,6 +767,7 @@ class CuratedStore:
         for citation in list(self._citations.values()):
             if citation.named_move_id in dropped:
                 self._citations[citation.id] = replace(citation, named_move_id="")
+        self._persist()
 
     def put_unit(self, unit: Unit) -> Unit:
         stored = self._put_identified(self._units, unit)
@@ -539,6 +778,7 @@ class CuratedStore:
                 and other.topic_ruleset == stored.topic_ruleset
             ):
                 self._drop_unit(other.id)
+        self._persist()
         return stored
 
     def unit(self, unit_id: str) -> Unit | None:
@@ -557,6 +797,10 @@ class CuratedStore:
         return tuple(self._classes.values())
 
     def put_lesson(self, lesson: Lesson) -> Lesson:
+        if lesson.kind not in {"technique", "drill", "sparring", "game"}:
+            raise ValueError(
+                "A lesson is a technique, a drill, sparring, or a game."
+            )
         self._require_lesson_connection(lesson)
         return self._put_identified(self._lessons, lesson)
 
@@ -577,6 +821,33 @@ class CuratedStore:
 
     def delete_custom_lesson(self, custom_id: str) -> None:
         self._custom_lessons.pop(custom_id, None)
+        self._persist()
+
+    def put_design_session(self, session):
+        key = (session.topic_name, session.topic_ruleset)
+        self._design_sessions[key] = session
+        self._persist()
+        return session
+
+    def design_session(self, topic_name: str, topic_ruleset: str):
+        return self._design_sessions.get((topic_name, topic_ruleset))
+
+    def put_sheet(self, sheet):
+        unit = sheet.unit
+        key = (unit.topic_name, unit.topic_ruleset)
+        self._sheets[key] = sheet
+        self._persist()
+        return sheet
+
+    def sheet(self, topic_name: str, topic_ruleset: str):
+        return self._sheets.get((topic_name, topic_ruleset))
+
+    def set_current_topic(self, name: str, ruleset: str) -> None:
+        self._current_topic = (name, ruleset) if name and ruleset else None
+        self._persist()
+
+    def current_topic(self):
+        return self._current_topic
 
     def put_unit_history(self, history: UnitHistory) -> UnitHistory:
         return self._put_identified(self._unit_histories, history)
@@ -609,7 +880,85 @@ class CuratedStore:
     def _put_identified(self, bag: dict[str, object], record):
         stored = record if record.id else replace(record, id=self._allocate_id())
         bag[stored.id] = stored
+        self._persist()
         return stored
+
+    def _persist(self) -> None:
+        if self._location is None or self._hold_persist:
+            return
+        payload = {
+            "instructionals": self._instructionals,
+            "volumes": self._volumes,
+            "citations": self._citations,
+            "topics": self._topics,
+            "other_ruleset": self._other_ruleset,
+            "set_asides": self._set_asides,
+            "enrichment_nodes": self._enrichment_nodes,
+            "units": self._units,
+            "classes": self._classes,
+            "lessons": self._lessons,
+            "custom_lessons": self._custom_lessons,
+            "unit_histories": self._unit_histories,
+            "next_id": self._next_id,
+            "seed_imported": self._seed_imported,
+            "design_sessions": self._design_sessions,
+            "sheets": self._sheets,
+            "current_topic": self._current_topic,
+        }
+        target = self._location / "state"
+        scratch = self._location / "state.tmp"
+        scratch.write_bytes(pickle.dumps(payload))
+        scratch.replace(target)
+
+    def _import_committed_seed(self) -> None:
+        seed_path = (
+            Path(__file__).resolve().parents[1]
+            / "docs"
+            / "enrichment-seed"
+            / "seed.json"
+        )
+        self.import_enrichment_seed(json.loads(seed_path.read_text(encoding="utf-8")))
+
+    def _migrate_playback_folders(self, payload: dict) -> None:
+        """Move playback folders saved on the curated store into settings."""
+        from coach_app.settings import (
+            set_transcript_folder as save_transcript_folder,
+            set_video_root as save_video_root,
+            transcript_folder as saved_transcript_folder,
+            video_root as saved_video_root,
+        )
+
+        if saved_video_root() is None and payload.get("video_root"):
+            save_video_root(payload.get("video_root"))
+        if saved_transcript_folder() is None and payload.get("transcript_folder"):
+            save_transcript_folder(payload.get("transcript_folder"))
+
+    def _restore(self) -> None:
+        target = self._location / "state"
+        if not target.is_file():
+            return
+        payload = pickle.loads(target.read_bytes())
+        self._instructionals = payload.get("instructionals", {})
+        self._volumes = payload.get("volumes", {})
+        self._citations = {
+            key: _citation_from_record(value)
+            for key, value in payload.get("citations", {}).items()
+        }
+        self._topics = payload.get("topics", {})
+        self._other_ruleset = payload.get("other_ruleset", {})
+        self._set_asides = payload.get("set_asides", {})
+        self._enrichment_nodes = payload.get("enrichment_nodes", {})
+        self._units = payload.get("units", {})
+        self._classes = payload.get("classes", {})
+        self._lessons = payload.get("lessons", {})
+        self._custom_lessons = payload.get("custom_lessons", {})
+        self._unit_histories = payload.get("unit_histories", {})
+        self._next_id = payload.get("next_id", 1)
+        self._seed_imported = payload.get("seed_imported", False)
+        self._design_sessions = payload.get("design_sessions", {})
+        self._migrate_playback_folders(payload)
+        self._sheets = payload.get("sheets", {})
+        self._current_topic = payload.get("current_topic")
 
     def _allocate_id(self) -> str:
         allocated = str(self._next_id)

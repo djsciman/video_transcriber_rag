@@ -1,0 +1,34 @@
+<div id="find-list" x-data="{ q: '' }">
+{% if hop_chips %}
+<div class="hop-chips">
+{% for chip in hop_chips %}
+<a class="chip-x" href="{{ chip.href }}">{{ chip.label }} ×</a>
+{% endfor %}
+</div>
+{% endif %}
+<details class="hop-drawer"{% if hop_open %} open{% endif %}>
+<summary>Advanced Search</summary>
+{{ hop_browse|safe }}
+</details>
+<div class="queue-tools">
+{% for tool in kind_tools %}
+<button type="submit" name="kind" value="{{ tool.value }}"{% if tool.current %} class="active" aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>{{ tool.label }}</button>
+{% endfor %}
+<label class="muted"><input type="checkbox" name="unreviewed" value="1"{% if unreviewed %} checked{% endif %}> Unreviewed</label>
+<label class="shown-filter">Filter shown rows
+<input type="search" x-model="q" aria-label="Filter shown rows">
+</label>
+</div>
+<h3 class="queue-heading">Queue{% if queue_count is not none %} · {{ queue_count }}{% if queue_capped %} · showing 40{% endif %}{% endif %}</h3>
+{% if empty_message %}
+<p class="empty">{{ empty_message }}</p>
+{% endif %}
+<ul class="queue rows">
+{% for row in rows %}
+<li class="queue-row" x-show="!q || $el.textContent.toLowerCase().indexOf(q.toLowerCase()) !== -1">
+<span class="queue-kind">{{ row.kind }}</span>
+<a id="{{ row.opener }}" href="{{ row.href }}">{{ row.label }}</a>
+</li>
+{% endfor %}
+</ul>
+</div>

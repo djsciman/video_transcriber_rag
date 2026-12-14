@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
@@ -317,3 +318,135 @@ def test_kind_filter_rejects_unknown_value():
     index = _index_for_bands()
     with pytest.raises(ValueError, match="techniques"):
         index.sentence_find(TYPED_SENTENCE, kind="moves")
+
+
+def test_sentence_find_without_hops_or_keywords_does_not_rank_every_row():
+    """No hop and no keyword band. Do not fall back to ranking every row."""
+    calls = {"n": 0}
+
+    def embed(text: str) -> list[float]:
+        calls["n"] += 1
+        return [1.0, 0.0]
+
+    def chat(_sentence: str) -> dict:
+        return {"find_string": FIND_STRING, "keywords": []}
+
+    index = ExtractedIndex(embedder=embed, chat=chat)
+    index.ingest_chapter(_volume(), _reshoot_chapter())
+    index.ingest_chapter(_volume(), _process_chapter())
+    index.ingest_chapter(_volume(), _introduction_chapter())
+    calls["n"] = 0
+    assert index.sentence_find(TYPED_SENTENCE) == ()
+    assert calls["n"] == 0
+
+
+# Floor corpus is about 21322 rows. This many rows makes a full-index rank miss 2s
+# on a machine faster than the Intel i7-7700, so the budget does not require that CPU.
+_FULL_RANK_TECHNIQUES = 5207
+_FULL_RANK_CONCEPTS = 36000
+_BROAD_BUTTERFLY_CONCEPTS = 2000
+_FIND_BUDGET_VECTOR = [0.01] * 384
+
+
+def _find_budget_embedder(_text: str) -> list[float]:
+    return list(_FIND_BUDGET_VECTOR)
+
+
+def _index_where_ranking_every_row_misses_two_seconds() -> ExtractedIndex:
+    """Techniques match the floor hop-walk count. Concepts push a full rank past 2s."""
+    techniques = []
+    for _ in range(_FULL_RANK_TECHNIQUES - 1):
+        techniques.append(
+            {
+                "named_move": "Pass",
+                "ruleset": "no-gi",
+                "move_type": "pass",
+                "start_occupancy": "top",
+                "start_position": "side-control",
+                "technique_steps": "Pin and pass the guard.",
+                "main_ideas": "Keep the pressure.",
+            }
+        )
+    techniques.append(
+        {
+            "named_move": "Butterfly sweep",
+            "ruleset": "no-gi",
+            "move_type": "sweep",
+            "start_occupancy": "bottom",
+            "start_position": "butterfly-guard",
+            "end_position": "mount",
+            "technique_steps": "Reshoot the sweep from butterfly guard.",
+            "main_ideas": "Do not back away.",
+            "suggested_tags": ["reshoot"],
+        }
+    )
+    techniques.append(
+        {
+            "named_move": "Knee slice",
+            "ruleset": "no-gi",
+            "move_type": "pass",
+            "start_occupancy": "top",
+            "start_position": "half-guard",
+            "technique_steps": "Pin the knee and slice through.",
+            "main_ideas": "Reshoot is a different movement.",
+            "suggested_tags": ["reshoot"],
+        }
+    )
+    concepts = ["A butterfly frame keeps the hooks."] * _BROAD_BUTTERFLY_CONCEPTS
+    concepts.extend(
+        "Keep the posture and the frames."
+        for _ in range(_FULL_RANK_CONCEPTS - _BROAD_BUTTERFLY_CONCEPTS)
+    )
+    index = ExtractedIndex(
+        embedder=_find_budget_embedder,
+        chat=_chat_bottom_butterfly_sweep_reshoot,
+    )
+    index.ingest_chapter(
+        {
+            "video_file": _volume()["video_file"],
+            "instructor": "Marcelo Garcia",
+            "instructional": "Guard retention",
+        },
+        {"title": "FLOOR", "start": 1.0, "techniques": techniques, "concepts": concepts},
+    )
+    return index
+
+
+def _median_of_five(call):
+    call()
+    samples = []
+    last = None
+    for _ in range(5):
+        started = time.perf_counter()
+        last = call()
+        samples.append(time.perf_counter() - started)
+    samples.sort()
+    return samples[len(samples) // 2], last
+
+
+def test_sentence_find_ranks_the_hop_or_keyword_band_within_two_seconds():
+    """Ranking every row misses 2s. Ranking the hop or keyword band keeps the hits."""
+    index = _index_where_ranking_every_row_misses_two_seconds()
+    sentence_median, hits = _median_of_five(lambda: index.sentence_find(TYPED_SENTENCE))
+    names = [row.named_move for row in hits]
+    assert names[0] == "Butterfly sweep"
+    assert "Knee slice" in names
+    assert names.index("Butterfly sweep") < names.index("Knee slice")
+    assert sentence_median <= 2.0
+
+    hop_median, hopped = _median_of_five(lambda: index.hop_walk())
+    assert hop_median <= 0.400
+    assert hopped
+    assert all(row.kind == "technique" for row in hopped)
+
+    chip_median, chipped = _median_of_five(
+        lambda: index.hop_walk(start_position="butterfly-guard")
+    )
+    assert chip_median <= 0.100
+    assert [row.named_move for row in chipped] == ["Butterfly sweep"]
+
+    keyword_median, keyword_hits = _median_of_five(
+        lambda: index.keyword_search("butterfly")
+    )
+    assert keyword_median <= 0.150
+    assert "Butterfly sweep" in [row.named_move for row in keyword_hits]

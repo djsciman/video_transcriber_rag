@@ -90,7 +90,8 @@ def test_ingest_process_and_introduction_concept():
     assert technique.chapter_start == 1055.0
     assert technique.array_index == 0
     concept = concepts[0]
-    assert concept.status == ""
+    assert concept.status == "unreviewed"
+    assert concept.unique_identifier == ""
     assert concept.concept == INTRODUCTION_CONCEPT
     assert concept.named_move == ""
     assert concept.start_position == ""
