@@ -4,12 +4,12 @@ from unittest.mock import patch
 
 import pytest
 
-import organize_instructional
-from bjj_organizer.errors import UsageError
-from bjj_organizer.models import Chapter, Product, Volume
-from bjj_organizer.fanatics_search import ProductHit
-from bjj_organizer.match import match_season
-from bjj_organizer.pipeline import (
+from bjj_pipeline import organize_instructional
+from bjj_pipeline.organizer.errors import UsageError
+from bjj_pipeline.organizer.models import Chapter, Product, Volume
+from bjj_pipeline.organizer.fanatics_search import ProductHit
+from bjj_pipeline.organizer.match import match_season
+from bjj_pipeline.organizer.pipeline import (
     RuntimeOptions,
     _episodes_from_match,
     _wants_chapter_remux,
@@ -166,7 +166,7 @@ def test_existing_container_chapters_skip_fanatics_remux(tmp_path: Path, monkeyp
     remux_calls: list[str] = []
     probed: list[str] = []
 
-    monkeypatch.setattr("bjj_organizer.pipeline._tool", lambda name, explicit=None: name)
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline._tool", lambda name, explicit=None: name)
 
     def fake_count(path, ffprobe, command=None):
         probed.append(Path(path).name)
@@ -179,9 +179,9 @@ def test_existing_container_chapters_skip_fanatics_remux(tmp_path: Path, monkeyp
         remux_calls.append("remux")
         raise AssertionError("must not remux Fanatics markers over matching container chapters")
 
-    monkeypatch.setattr("bjj_organizer.pipeline.probe_chapter_count", fake_count)
-    monkeypatch.setattr("bjj_organizer.pipeline.probe_chapter_titles", fake_titles)
-    monkeypatch.setattr("bjj_organizer.pipeline.remux_with_chapters", fake_remux)
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.probe_chapter_count", fake_count)
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.probe_chapter_titles", fake_titles)
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.remux_with_chapters", fake_remux)
 
     apply_plan(plan, RuntimeOptions())
 
@@ -226,10 +226,10 @@ def test_ocr_container_chapters_are_replaced_from_scrape(tmp_path: Path, monkeyp
 
     plan = build_plan(show, ["file:///course.json"], RuntimeOptions(), scrape_product=scrape)
     remux_calls: list[str] = []
-    monkeypatch.setattr("bjj_organizer.pipeline._tool", lambda name, explicit=None: name)
-    monkeypatch.setattr("bjj_organizer.pipeline.probe_chapter_count", lambda *a, **k: 3)
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline._tool", lambda name, explicit=None: name)
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.probe_chapter_count", lambda *a, **k: 3)
     monkeypatch.setattr(
-        "bjj_organizer.pipeline.probe_chapter_titles",
+        "bjj_pipeline.organizer.pipeline.probe_chapter_titles",
         lambda *a, **k: ["disclaimer", "5%5", "PRINCIPLES"],
     )
 
@@ -237,7 +237,7 @@ def test_ocr_container_chapters_are_replaced_from_scrape(tmp_path: Path, monkeyp
         remux_calls.append(Path(dest).name)
         Path(dest).write_bytes(Path(src).read_bytes())
 
-    monkeypatch.setattr("bjj_organizer.pipeline.remux_with_chapters", fake_remux)
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.remux_with_chapters", fake_remux)
     apply_plan(plan, RuntimeOptions())
     assert remux_calls
     dest = plan.source_dir / "Season 01" / remux_calls[0]
@@ -327,7 +327,7 @@ def test_rename_directory_retries_access_denied(tmp_path: Path):
             raise err
         return original(self, target)
 
-    with patch.object(Path, "rename", side_effect), patch("bjj_organizer.pipeline.time.sleep"):
+    with patch.object(Path, "rename", side_effect), patch("bjj_pipeline.organizer.pipeline.time.sleep"):
         assert rename_directory(source, dest, attempts=5)
     assert dest.is_dir()
     assert not source.exists()
@@ -343,7 +343,7 @@ def test_rename_directory_warns_instead_of_raising(tmp_path: Path, capsys):
         err.winerror = 5
         raise err
 
-    with patch.object(Path, "rename", always_fail), patch("bjj_organizer.pipeline.time.sleep"):
+    with patch.object(Path, "rename", always_fail), patch("bjj_pipeline.organizer.pipeline.time.sleep"):
         assert rename_directory(source, dest, attempts=2) is False
     err = capsys.readouterr().err
     assert "could not rename folder" in err
@@ -521,8 +521,8 @@ def test_nested_bundle_is_left_out_of_organize(tmp_path: Path):
 
 def test_csv_product_url_is_auto_accepted_without_tty(tmp_path: Path, monkeypatch):
     csv_url = "https://bjjfanatics.com/products/the-half-guard-anthology"
-    monkeypatch.setattr("bjj_organizer.pipeline.lookup_candidates", lambda *args, **kwargs: [])
-    monkeypatch.setattr("bjj_organizer.pipeline.csv_hint_url", lambda folder: csv_url)
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.lookup_candidates", lambda *args, **kwargs: [])
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.csv_hint_url", lambda folder: csv_url)
 
     class _Stdin:
         def isatty(self) -> bool:
@@ -545,8 +545,8 @@ def test_season_lookup_drops_bundle_url(tmp_path: Path, monkeypatch):
         ProductHit("Go Further Faster Bundle by John Danaher", "https://example.com/bundle", 0.95),
         ProductHit("Closed Guard", "https://example.com/closed", 0.80),
     ]
-    monkeypatch.setattr("bjj_organizer.pipeline.lookup_candidates", lambda *args, **kwargs: list(hits))
-    monkeypatch.setattr("bjj_organizer.pipeline.csv_hint_url", lambda folder: "https://example.com/bundle")
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.lookup_candidates", lambda *args, **kwargs: list(hits))
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.csv_hint_url", lambda folder: "https://example.com/bundle")
 
     class _Stdin:
         def isatty(self) -> bool:

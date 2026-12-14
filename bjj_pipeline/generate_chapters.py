@@ -46,8 +46,8 @@ writes the named chapters into the video. Streams are copied, not
 re-encoded. The original file is replaced only after the new chapters
 probe back correctly.
 
-  python generate_chapters.py "Volume 1.mp4" 1a3c8e --apply
-  python generate_chapters.py --apply "Volume 1.mp4"
+  py -3 -m bjj_pipeline chapters "Volume 1.mp4" 1a3c8e --apply
+  py -3 -m bjj_pipeline chapters --apply "Volume 1.mp4"
 """
 
 import argparse
@@ -433,7 +433,7 @@ def videos_with_sidecars(directory):
 
 def apply_cli(argv):
     parser = argparse.ArgumentParser(
-        prog="generate_chapters.py --apply",
+        prog="py -3 -m bjj_pipeline chapters --apply",
         description="Embed chapters from the sidecar CSV files into the videos.",
     )
     parser.add_argument(

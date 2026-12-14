@@ -1,9 +1,9 @@
 from datetime import date
 from pathlib import Path
 
-from bjj_organizer.scrape.base import fetch_product
-from bjj_organizer.scrape.brainlearns import BrainLearnsScraper, product_from_html
-from bjj_organizer.scrape.bjj_fanatics import parse_description_volumes
+from bjj_pipeline.organizer.scrape.base import fetch_product
+from bjj_pipeline.organizer.scrape.brainlearns import BrainLearnsScraper, product_from_html
+from bjj_pipeline.organizer.scrape.bjj_fanatics import parse_description_volumes
 
 FIXTURES = Path(__file__).parent / "fixtures"
 URL = "https://brainlearns.org/courses/jacob-couch-finishing-leg-locks-daisy-fresh-style/"

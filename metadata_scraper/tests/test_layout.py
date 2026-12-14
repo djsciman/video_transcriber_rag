@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from bjj_organizer.errors import MatchError, UsageError
-from bjj_organizer.layout import detect_layout, looks_like_library_root
+from bjj_pipeline.organizer.errors import MatchError, UsageError
+from bjj_pipeline.organizer.layout import detect_layout, looks_like_library_root
 
 
 def _touch(path: Path) -> None:

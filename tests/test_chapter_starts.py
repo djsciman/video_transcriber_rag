@@ -2,7 +2,7 @@
 
 import unittest
 
-import find_color_frames
+from bjj_pipeline import find_color_frames
 
 
 class ShareClearsTest(unittest.TestCase):

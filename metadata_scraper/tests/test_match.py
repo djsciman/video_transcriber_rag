@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from bjj_organizer.errors import MatchError
-from bjj_organizer.match import detect_media_mode, flatten_chapters, match_season, match_volumes, parse_videos
-from bjj_organizer.models import Chapter, Volume
-from bjj_organizer.naming import parse_video
+from bjj_pipeline.organizer.errors import MatchError
+from bjj_pipeline.organizer.match import detect_media_mode, flatten_chapters, match_season, match_volumes, parse_videos
+from bjj_pipeline.organizer.models import Chapter, Volume
+from bjj_pipeline.organizer.naming import parse_video
 
 
 def _vols(n: int, chapters_each: int = 1) -> list[Volume]:

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from bjj_organizer.split import build_copy_cmd
+from bjj_pipeline.organizer.split import build_copy_cmd
 
 
 def test_copy_cmd_no_concat():

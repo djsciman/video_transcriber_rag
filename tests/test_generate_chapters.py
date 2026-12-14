@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-import generate_chapters
+from bjj_pipeline import generate_chapters
 
 
 def _write_video(path: Path) -> Path:

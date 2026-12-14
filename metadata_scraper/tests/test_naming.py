@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from bjj_organizer.naming import (
+from bjj_pipeline.organizer.naming import (
     episode_display_title,
     episode_filename,
     parse_video,
@@ -9,7 +9,7 @@ from bjj_organizer.naming import (
     show_title,
     volume_episode_filename,
 )
-from bjj_organizer.show_folders import (
+from bjj_pipeline.organizer.show_folders import (
     LONG_FOLDER_FROM_SHORT,
     SHOW_FOLDER_NAMES,
     dest_show_folder,
