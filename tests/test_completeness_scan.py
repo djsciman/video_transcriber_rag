@@ -11,8 +11,8 @@ from contextlib import redirect_stdout
 from datetime import datetime
 from pathlib import Path
 
-import completeness_scan
-from completeness_scan import VideoInspection
+from bjj_pipeline import completeness_scan
+from bjj_pipeline.completeness_scan import VideoInspection
 
 
 def _write_video(path: Path) -> Path:

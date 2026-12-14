@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from bjj_organizer.chapters import build_ffmetadata, build_ffmpeg_cmd
-from bjj_organizer.models import Chapter
-from bjj_organizer.scrape.bjj_fanatics import parse_timestamp_ms
+from bjj_pipeline.organizer.chapters import build_ffmetadata, build_ffmpeg_cmd
+from bjj_pipeline.organizer.models import Chapter
+from bjj_pipeline.organizer.scrape.bjj_fanatics import parse_timestamp_ms
 
 
 def test_timestamp_formats():

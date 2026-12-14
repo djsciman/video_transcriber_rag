@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from bjj_organizer.concat import build_concat_cmd, chapters_from_durations, concat_list_line
-from bjj_organizer.models import Chapter
+from bjj_pipeline.organizer.concat import build_concat_cmd, chapters_from_durations, concat_list_line
+from bjj_pipeline.organizer.models import Chapter
 
 
 def test_chapters_from_durations():

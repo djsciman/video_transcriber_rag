@@ -13,7 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Callable
 
-import batch_panoscribe
+from bjj_pipeline import batch_panoscribe
 
 
 def _write_video(path: Path) -> Path:

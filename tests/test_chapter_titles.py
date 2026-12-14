@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-import generate_chapters
+from bjj_pipeline import generate_chapters
 from bjj_pipeline.organizer.naming import parse_video, sole_chapter_title
 
 

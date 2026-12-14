@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from bjj_organizer.pipeline import parse_url_arg
-from bjj_organizer.scrape.base import fetch_product
-from bjj_organizer.scrape.local import (
+from bjj_pipeline.organizer.pipeline import parse_url_arg
+from bjj_pipeline.organizer.scrape.base import fetch_product
+from bjj_pipeline.organizer.scrape.local import (
     LocalCourseScraper,
     chapters_from_entries,
     file_url_to_path,

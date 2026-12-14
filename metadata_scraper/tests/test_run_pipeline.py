@@ -6,7 +6,7 @@ import io
 import json
 from pathlib import Path
 
-import run_pipeline
+from bjj_pipeline import run_pipeline
 
 _DONE_TRANSCRIPT = json.dumps(
     {

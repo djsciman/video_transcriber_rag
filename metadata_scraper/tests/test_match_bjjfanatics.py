@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import match_bjjfanatics
+from bjj_pipeline import match_bjjfanatics
 
 
 def _folder(root: Path, name: str) -> Path:

@@ -1,8 +1,8 @@
 from datetime import date
 from pathlib import Path
 
-from bjj_organizer.models import Chapter, EpisodePlan, Product, SeasonPlan, ShowPlan, Volume
-from bjj_organizer.nfo import episode_xml, season_xml, tvshow_xml, write_tvshow_nfo
+from bjj_pipeline.organizer.models import Chapter, EpisodePlan, Product, SeasonPlan, ShowPlan, Volume
+from bjj_pipeline.organizer.nfo import episode_xml, season_xml, tvshow_xml, write_tvshow_nfo
 
 
 def _product() -> Product:

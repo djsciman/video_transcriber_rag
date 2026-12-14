@@ -1,9 +1,9 @@
 from datetime import date
 from pathlib import Path
 
-from bjj_organizer.models import Chapter, Product, Volume
-from bjj_organizer.pipeline import RuntimeOptions, apply_plan, build_plan
-from bjj_organizer.repair import assess, format_report, parse_repair_answer
+from bjj_pipeline.organizer.models import Chapter, Product, Volume
+from bjj_pipeline.organizer.pipeline import RuntimeOptions, apply_plan, build_plan
+from bjj_pipeline.organizer.repair import assess, format_report, parse_repair_answer
 
 
 def _product(title: str, instructor: str, url: str, volumes: list[Volume]) -> Product:
@@ -144,7 +144,7 @@ def test_clips_already_inside_an_episode_are_leftovers(tmp_path: Path, monkeypat
     def fake_titles(path, ffprobe):
         return ["Dive Under", "Tip Over"]
 
-    monkeypatch.setattr("bjj_organizer.pipeline.probe_chapter_titles", fake_titles)
+    monkeypatch.setattr("bjj_pipeline.organizer.pipeline.probe_chapter_titles", fake_titles)
     plan = build_plan(show, [url], RuntimeOptions(), scrape_product=_scrape(product))
     season = plan.seasons[0]
     assert season.keep_dest

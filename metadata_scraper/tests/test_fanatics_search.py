@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from bjj_organizer.errors import MatchError, UsageError
-from bjj_organizer.fanatics_search import ProductHit, lookup_candidates, rank_products, score_match
-from bjj_organizer.pipeline import confirm_product_url
+from bjj_pipeline.organizer.errors import MatchError, UsageError
+from bjj_pipeline.organizer.fanatics_search import ProductHit, lookup_candidates, rank_products, score_match
+from bjj_pipeline.organizer.pipeline import confirm_product_url
 
 
 class _Stdin:

@@ -527,7 +527,7 @@ The drill-down is written to `completeness_scan_results_<date-time>.md` in the r
 │   ├── cleanup.py
 │   ├── statements.py
 │   └── ...                   # topics, placement, briefing, design, build, edit, library, print
-├── metadata_scraper/         # One-cycle shims + organizer tests
+├── metadata_scraper/         # Organizer tests (pytest.ini pythonpath)
 │   └── tests/
 ├── docs/
 │   ├── adr/                  # Accepted decisions
@@ -562,7 +562,6 @@ The pipeline writes the raw corpus. `coach_app` is the advising package that adm
 - `py -3 -m coach_app` opens the coach-only screens in a browser on this machine. `CuratedStore.open(location)` is a persisted store so a later runtime loads the same records. This package does not name a database engine or an application framework.
 - Throwaway prototypes under `prototypes/` are not product code.
 - Close the target video in players before `py -m bjj_pipeline chapters --apply`, pipeline `--embed`, or `py -m bjj_pipeline organize --apply`, or Windows may refuse to replace the file.
-- Old script paths (`generate_chapters.py`, `batch_panoscribe.py`, `completeness_scan.py`, `find_color_frames.py`, `metadata_scraper/run_pipeline.py`, `organize_instructional.py`, `match_bjjfanatics.py`) still run for one cycle and print a deprecation line on stderr.
 - `py -m bjj_pipeline match` takes `--library` and `--output`; it does not hardcode a disk path.
 - `py -m bjj_pipeline organize` without `--url` needs a terminal so it can confirm a Fanatics lookup, unless a matching row in `bjjfanatics_matches.csv` already has a product URL (the pipeline uses that URL with no prompt). `--url` may be a `brainlearns.org` course page when the Fanatics product is gone; that scrape uses Part headings as untimed volume contents. `--url` may also be a local `file://` course JSON (or a course PDF with a sibling `.json`) printed from a Fanatics player.
 - Automatic title-card detection can miss plates held for less than about one second.

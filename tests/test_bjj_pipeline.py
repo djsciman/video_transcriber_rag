@@ -1,4 +1,4 @@
-"""Package subcommands, extras, and one-cycle shims."""
+"""Package subcommands and extras."""
 
 from __future__ import annotations
 
@@ -19,16 +19,6 @@ SUBCOMMANDS = (
     "prepare",
     "compare-llm",
     "run",
-)
-
-SHIMS = (
-    (REPO / "generate_chapters.py", "chapters"),
-    (REPO / "find_color_frames.py", "find_color_frames"),
-    (REPO / "batch_panoscribe.py", "transcribe"),
-    (REPO / "completeness_scan.py", "scan"),
-    (REPO / "metadata_scraper" / "organize_instructional.py", "organize"),
-    (REPO / "metadata_scraper" / "match_bjjfanatics.py", "match"),
-    (REPO / "metadata_scraper" / "run_pipeline.py", "run"),
 )
 
 
@@ -65,24 +55,21 @@ def test_package_help_lists_subcommands():
         assert command in proc.stdout
 
 
-@pytest.mark.parametrize("path,command", SHIMS)
-def test_old_script_prints_deprecation_and_still_helps(path: Path, command: str):
-    proc = subprocess.run(
-        [sys.executable, str(path), "--help"],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        check=False,
+def test_legacy_script_paths_are_gone():
+    gone = (
+        REPO / "generate_chapters.py",
+        REPO / "find_color_frames.py",
+        REPO / "batch_panoscribe.py",
+        REPO / "completeness_scan.py",
+        REPO / "metadata_scraper" / "organize_instructional.py",
+        REPO / "metadata_scraper" / "match_bjjfanatics.py",
+        REPO / "metadata_scraper" / "run_pipeline.py",
+        REPO / "metadata_scraper" / "bjj_organizer",
+        REPO / "metadata_scraper" / "split_bundles.py",
+        REPO / "split_bundles.py",
     )
-    assert proc.returncode == 0
-    assert "deprecated" in proc.stderr.lower()
-    assert "py -3 -m bjj_pipeline" in proc.stderr
-    assert proc.stdout
-
-
-def test_no_split_bundles_shim():
-    assert not (REPO / "metadata_scraper" / "split_bundles.py").exists()
-    assert not (REPO / "split_bundles.py").exists()
+    for path in gone:
+        assert not path.exists()
 
 
 def test_readme_operator_path_lists_prepare():

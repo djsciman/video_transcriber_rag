@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from bjj_organizer.scrape.bjj_fanatics import (
+from bjj_pipeline.organizer.scrape.bjj_fanatics import (
     clean_plot,
     course_content_url_for,
     html_url_for,
