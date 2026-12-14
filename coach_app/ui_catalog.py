@@ -46,7 +46,13 @@ _KINDS = (
     ("type of move", "Types of move"),
     ("submission", "Submissions"),
     ("named move", "Named moves"),
+    ("occupancy", "Occupancy"),
+    ("ruleset", "Ruleset"),
 )
+_FIXED_KIND_VALUES = {
+    "occupancy": FIXED_OCCUPANCY,
+    "ruleset": FIXED_RULESET,
+}
 _REASONS = {
     "needs-name": SYSTEM_REQUIRES_TWO,
     "needs-curated": UNCURATED_MEMBER,
@@ -57,9 +63,6 @@ def editor_of(fields: dict[str, list[str]]) -> str:
     editor = _text(fields, "editor")
     if editor in {"systems", "catalog"}:
         return editor
-    section = _text(fields, "section")
-    if section in {"systems", "catalog"}:
-        return section
     return ""
 
 
@@ -240,25 +243,28 @@ def _member_curate_body(app, fields, page_path: str, index) -> str:
     )
 
 
+def catalog_tab_body(store, fields, *, page_path: str = "/curate") -> str:
+    kind = _catalog_kind(store, fields)
+    return_to = "/curate?section=catalog"
+    kinds = _kind_tabs(page_path, fields, kind, in_place=True)
+    listing = _kind_listing(store, fields, page_path, kind, return_to=return_to)
+    return (
+        '<section class="panel catalog-home">\n'
+        "<h2>Hop catalog</h2>\n"
+        '<p class="kind-row">' + " ".join(kinds) + "</p>\n"
+        f"{listing}"
+        "</section>\n"
+    )
+
+
 def _catalog_body(store, fields, page_path: str) -> str:
     kind = _catalog_kind(store, fields)
     node = _catalog_node(store, fields, kind)
-    kinds = []
-    for key, label in _KINDS:
-        href = _location(page_path, fields, kind=key, node=None, reason=None, settled=None)
-        current = ' aria-current="true"' if key == kind else ""
-        kinds.append(
-            f'<a href="{escape(href, quote=True)}"{current}>{escape(label)}</a>'
-        )
-    rows = []
-    for item in _kind_nodes(store, kind):
-        href = _location(
-            page_path, fields, kind=kind, node=item.id, reason=None, settled=None
-        )
-        rows.append(
-            f'<a href="{escape(href, quote=True)}">{escape(item.name)}</a>'
-        )
-    if node is None:
+    kinds = _kind_tabs(page_path, fields, kind, in_place=False)
+    listing = _kind_listing(store, fields, page_path, kind, return_to=None)
+    if kind in _FIXED_KIND_VALUES:
+        editor = f"<p>{escape(FIXED_LISTS)}</p>\n"
+    elif node is None:
         editor = "<p>Pick a value.</p>"
     else:
         editor = (
@@ -269,24 +275,66 @@ def _catalog_body(store, fields, page_path: str) -> str:
             '<button type="submit" name="action" value="rename_hop" data-leave>Save</button>\n'
         )
     hidden = _hiddens(fields, drop=("reason", "hop_name", "node"))
-    occupancy = "".join(f"<li>{escape(item)}</li>" for item in FIXED_OCCUPANCY)
-    ruleset = "".join(f"<li>{escape(item)}</li>" for item in FIXED_RULESET)
     return (
         f'<form class="sitting" method="post" action="{escape(page_path, quote=True)}" '
         f'data-return="{escape(_return_path(fields, page_path), quote=True)}">\n'
         '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
         '<h2 id="sitting-title">Hop catalog</h2>\n'
-        f"<p>{escape(FIXED_LISTS)}</p>\n"
         f"{_reason(fields)}"
         '<p class="kind-row">' + " ".join(kinds) + "</p>\n"
-        '<div class="catalog-values">' + " ".join(rows) + "</div>\n"
+        f"{listing}"
         f"{editor}"
         f"{hidden}\n"
         '<input type="hidden" name="editor" value="catalog">\n'
         "</form>\n"
-        '<ul aria-label="Occupancy">' + occupancy + "</ul>\n"
-        '<ul aria-label="Ruleset">' + ruleset + "</ul>\n"
     )
+
+
+def _kind_tabs(page_path: str, fields, kind: str, *, in_place: bool) -> list[str]:
+    kinds = []
+    for key, label in _KINDS:
+        if in_place:
+            href = page_path + "?" + urlencode({"section": "catalog", "kind": key})
+        else:
+            href = _location(
+                page_path, fields, kind=key, node=None, reason=None, settled=None
+            )
+        current = ' aria-current="true"' if key == kind else ""
+        kinds.append(
+            f'<a href="{escape(href, quote=True)}"{current}>{escape(label)}</a>'
+        )
+    return kinds
+
+
+def _kind_listing(store, fields, page_path: str, kind: str, *, return_to: str | None) -> str:
+    if kind in _FIXED_KIND_VALUES:
+        items = "".join(
+            f"<li>{escape(item)}</li>" for item in _FIXED_KIND_VALUES[kind]
+        )
+        label = "Occupancy" if kind == "occupancy" else "Ruleset"
+        return (
+            f"<p>{escape(FIXED_LISTS)}</p>\n"
+            f'<ul aria-label="{escape(label, quote=True)}">{items}</ul>\n'
+        )
+    rows = []
+    source = fields
+    if return_to is not None:
+        source = {"editor": ["catalog"], "return_to": [return_to], "kind": [kind]}
+    for item in _kind_nodes(store, kind):
+        href = _location(
+            page_path,
+            source,
+            kind=kind,
+            node=item.id,
+            reason=None,
+            settled=None,
+        )
+        rows.append(
+            f'<a href="{escape(href, quote=True)}">{escape(item.name)}</a>'
+        )
+    if rows:
+        return '<div class="catalog-values">' + " ".join(rows) + "</div>\n"
+    return '<p class="empty">No values in this hop yet.</p>\n'
 
 
 def _save_system(app, fields, page_path: str, default_return: str) -> str:
@@ -459,17 +507,31 @@ def _candidate_forms(app, fields, page_path: str, index) -> str:
             ),
         )
         forms.append(
+            "<tr>"
+            f"<td>{escape(label)}</td>"
+            f"<td>{escape(status)}</td>"
+            "<td>"
             f'<form method="post" action="{escape(page_path, quote=True)}">\n'
             f"{hidden}\n"
             f"{_member_fields(row)}\n"
             f"<span>{escape(label)}</span> "
-            f"<span>{status}</span>\n"
             '<button type="submit" name="action" value="add_member">Add</button>\n'
-            "</form>\n"
+            "</form>"
+            "</td>"
+            "</tr>\n"
         )
         if len(forms) == 8:
             break
-    return "".join(forms)
+    if not forms:
+        return ""
+    return (
+        '<table class="hit-table">\n'
+        "<thead><tr><th>Name</th><th>Status</th><th></th></tr></thead>\n"
+        "<tbody>\n"
+        + "".join(forms)
+        + "</tbody>\n"
+        "</table>\n"
+    )
 
 
 def _named_move_search(fields, page_path: str) -> str:
@@ -498,7 +560,7 @@ def _named_move_hits(store, fields, page_path: str) -> str:
     hits.sort(key=lambda node: node.name.casefold())
     if not hits:
         return '<p class="hint">No named move with that name.</p>'
-    links = []
+    rows = []
     for node in hits[:8]:
         href = _location(
             page_path,
@@ -509,15 +571,24 @@ def _named_move_hits(store, fields, page_path: str) -> str:
             settled="1",
             reason="needs-curated",
         )
-        links.append(
-            f'<a href="{escape(href, quote=True)}">{escape(node.name)}</a>'
+        rows.append(
+            "<tr>"
+            f'<td><a href="{escape(href, quote=True)}">{escape(node.name)}</a></td>'
+            "</tr>"
         )
-    return "<div>" + "".join(links) + "</div>"
+    return (
+        '<table class="hit-table">\n'
+        "<thead><tr><th>Named move</th></tr></thead>\n"
+        "<tbody>\n"
+        + "".join(rows)
+        + "</tbody>\n"
+        "</table>\n"
+    )
 
 
 def _catalog_kind(store, fields) -> str:
     requested = _text(fields, "kind")
-    if requested in CATALOG_HOP_FIELDS:
+    if requested in CATALOG_HOP_FIELDS or requested in _FIXED_KIND_VALUES:
         return requested
     node = store.enrichment_node(_text(fields, "node"))
     if node is not None and node.kind in CATALOG_HOP_FIELDS:

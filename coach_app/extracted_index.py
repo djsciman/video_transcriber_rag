@@ -28,7 +28,13 @@ HOP_FIELDS = (
     "end_occupancy",
     "end_position",
 )
-WRITABLE_FIELDS = HOP_FIELDS + ("technique_steps", "main_ideas", "concept")
+WRITABLE_FIELDS = HOP_FIELDS + (
+    "technique_steps",
+    "main_ideas",
+    "concept",
+    "instructor",
+    "instructional",
+)
 
 HOP_WALK_FILTERS = (
     "start_occupancy",
@@ -37,17 +43,26 @@ HOP_WALK_FILTERS = (
     "end_occupancy",
     "end_position",
     "named_move",
+    "ruleset",
     "instructor",
+    "volume",
 )
 SENTENCE_FIND_HOPS = HOP_FIELDS + ("instructor",)
 
-_ROW_SELECT = """
-            SELECT video_file, chapter_title, chapter_start, kind, array_index,
-                   status, unique_identifier, named_move, ruleset, move_type,
-                   start_occupancy, start_position, end_occupancy, end_position,
-                   technique_steps, main_ideas, concept, instructor,
-                   instructional, transcript_folder, corpus_json_path,
+_ROW_COLUMNS = """
+            video_file, chapter_title, chapter_start, kind, array_index,
+            status, unique_identifier, named_move, ruleset, move_type,
+            start_occupancy, start_position, end_occupancy, end_position,
+            technique_steps, main_ideas, concept, instructor,
+            instructional, transcript_folder, corpus_json_path
+"""
+_ROW_SELECT = f"""
+            SELECT {_ROW_COLUMNS},
                    extract_json
+            FROM extract
+"""
+_ROW_SELECT_LEAN = f"""
+            SELECT {_ROW_COLUMNS}
             FROM extract
 """
 
@@ -183,6 +198,8 @@ class ExtractedIndex:
         path.parent.mkdir(parents=True, exist_ok=True)
         index._conn = sqlite3.connect(str(path))
         index._conn.row_factory = sqlite3.Row
+        index._conn.execute("PRAGMA busy_timeout = 5000")
+        index._conn.execute("PRAGMA journal_mode=WAL")
         index._init_schema()
         return index
 
@@ -342,26 +359,145 @@ class ExtractedIndex:
         found = self._query_rows("unique_identifier = ?", (ident,))
         return found[0] if found else None
 
+    def row_at(
+        self,
+        *,
+        video_file: str,
+        chapter_title: str,
+        chapter_start: float,
+        kind: str,
+        array_index: int,
+    ) -> ExtractedRow | None:
+        if chapter_title:
+            found = self._query_rows(
+                "video_file = ? AND chapter_title = ? AND chapter_start = ? "
+                "AND kind = ? AND array_index = ?",
+                (video_file, chapter_title, chapter_start, kind, array_index),
+                limit=1,
+            )
+        else:
+            found = self._query_rows(
+                "video_file = ? AND chapter_start = ? AND kind = ? AND array_index = ?",
+                (video_file, chapter_start, kind, array_index),
+                limit=1,
+            )
+        return found[0] if found else None
+
     def hop_walk(self, **filters) -> tuple[ExtractedRow, ...]:
+        clauses, params = self._hop_clauses(filters, techniques_only=True)
+        return self._query_rows(" AND ".join(clauses), tuple(params))
+
+    def hop_values(self, field: str, **filters) -> tuple[str, ...]:
+        column = _hop_value_column(field)
+        clauses, params = self._hop_clauses(filters, techniques_only=True)
+        clauses.append(f"{column} != ''")
+        sql = (
+            f"SELECT DISTINCT {column} FROM extract "
+            f"WHERE {' AND '.join(clauses)}"
+        )
+        found: dict[str, str] = {}
+        for (raw,) in self._conn.execute(sql, params):
+            if not isinstance(raw, str) or not raw:
+                continue
+            key = raw.rstrip("*")
+            previous = found.get(key)
+            if previous is None or (raw.endswith("*") and not previous.endswith("*")):
+                found[key] = raw
+        return tuple(sorted(found.values(), key=str.casefold))
+
+    def hop_value_count(self, field: str, **filters) -> int:
+        return self.hop_value_counts((field,), **filters)[field]
+
+    def hop_value_counts(self, fields, **filters) -> dict[str, int]:
+        names = tuple(fields)
+        if not names:
+            return {}
+        clauses, params = self._hop_clauses(filters, techniques_only=True)
+        selects = []
+        for field in names:
+            column, _strip_star = _hop_filter_column(field)
+            selects.append(
+                f"COUNT(DISTINCT CASE WHEN {column} != '' THEN {column} END)"
+            )
+        sql = (
+            f"SELECT {', '.join(selects)} FROM extract "
+            f"WHERE {' AND '.join(clauses)}"
+        )
+        row = self._conn.execute(sql, params).fetchone()
+        return {field: int(row[index]) for index, field in enumerate(names)}
+
+    def preview_rows(
+        self,
+        *,
+        kind: str = "both",
+        unreviewed: bool = False,
+        limit: int = 40,
+        order: str | None = None,
+        descending: bool = False,
+        **hops,
+    ) -> tuple[ExtractedRow, ...]:
+        clauses, params = self._row_clauses(kind=kind, unreviewed=unreviewed, hops=hops)
+        where = " AND ".join(clauses) if clauses else None
+        return self._query_rows(
+            where,
+            tuple(params),
+            limit=limit,
+            lean=True,
+            order=order,
+            descending=descending,
+        )
+
+    def count_rows(
+        self,
+        *,
+        kind: str = "both",
+        unreviewed: bool = False,
+        **hops,
+    ) -> int:
+        clauses, params = self._row_clauses(kind=kind, unreviewed=unreviewed, hops=hops)
+        sql = "SELECT COUNT(*) FROM extract"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        return int(self._conn.execute(sql, params).fetchone()[0])
+
+    def _hop_clauses(self, filters, *, techniques_only: bool) -> tuple[list[str], list[str]]:
         unknown = sorted(name for name in filters if name not in HOP_WALK_FILTERS)
         if unknown:
             raise TypeError(f"unsupported hop_walk filters: {', '.join(unknown)}")
-        clauses = ["kind = 'technique'"]
+        clauses: list[str] = []
         params: list[str] = []
+        if techniques_only:
+            clauses.append("kind = 'technique'")
         for field in HOP_WALK_FILTERS:
             values = _filter_values(filters.get(field))
             if not values:
                 continue
-            if field == "instructor":
-                column = "instructor"
-                chips = values
-            else:
-                column = f"{field}_stripped"
-                chips = tuple(value.rstrip("*") for value in values)
+            column, strip_star = _hop_filter_column(field)
+            chips = tuple(value.rstrip("*") for value in values) if strip_star else values
             placeholders = ", ".join("?" for _ in chips)
             clauses.append(f"{column} IN ({placeholders})")
             params.extend(chips)
-        return self._query_rows(" AND ".join(clauses), tuple(params))
+        return clauses, params
+
+    def _row_clauses(self, *, kind: str, unreviewed: bool, hops) -> tuple[list[str], list[str]]:
+        hop_filters = {
+            name: values
+            for name, values in hops.items()
+            if name in HOP_WALK_FILTERS and _filter_values(values)
+        }
+        if hop_filters and kind == "concepts":
+            return ["0"], []
+        if hop_filters:
+            clauses, params = self._hop_clauses(hop_filters, techniques_only=True)
+        else:
+            clauses, params = [], []
+            if kind == "techniques":
+                clauses.append("kind = 'technique'")
+            elif kind == "concepts":
+                clauses.append("kind = 'concept'")
+        if unreviewed:
+            clauses.append("status != 'reviewed'")
+        return clauses, params
 
     def siblings(
         self,
@@ -699,11 +835,24 @@ class ExtractedIndex:
         self,
         where: str | None = None,
         params: tuple = (),
+        limit: int | None = None,
+        *,
+        lean: bool = False,
+        order: str | None = None,
+        descending: bool = False,
     ) -> tuple[ExtractedRow, ...]:
-        sql = _ROW_SELECT
+        sql = _ROW_SELECT_LEAN if lean else _ROW_SELECT
         if where:
             sql += f" WHERE {where}"
-        sql += f" ORDER BY {_ROW_ORDER}"
+        if order:
+            sql += f" ORDER BY {order}"
+            if descending:
+                sql += " DESC"
+            sql += f", {_ROW_ORDER}"
+        else:
+            sql += f" ORDER BY {_ROW_ORDER}"
+        if limit is not None:
+            sql += f" LIMIT {int(limit)}"
         cursor = self._conn.execute(sql, params)
         return tuple(self._row_from_sql(row) for row in cursor)
 
@@ -782,6 +931,9 @@ class ExtractedIndex:
         fts_cols = ", ".join(_FTS_COLUMNS)
         new_fts_vals = ", ".join(f"new.{col}" for col in _FTS_COLUMNS)
         old_fts_vals = ", ".join(f"old.{col}" for col in _FTS_COLUMNS)
+        fts_exists = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='extract_fts'"
+        ).fetchone()
         self._conn.execute(
             f"""
             CREATE VIRTUAL TABLE IF NOT EXISTS extract_fts USING fts5(
@@ -817,7 +969,10 @@ class ExtractedIndex:
             END
             """
         )
-        self._conn.execute("INSERT INTO extract_fts(extract_fts) VALUES ('rebuild')")
+        if fts_exists is None:
+            self._conn.execute(
+                "INSERT INTO extract_fts(extract_fts) VALUES ('rebuild')"
+            )
         self._ensure_unique_identifier_column()
         self._conn.execute(
             """
@@ -835,6 +990,8 @@ class ExtractedIndex:
             "end_position_stripped",
             "instructor",
             "status",
+            "named_move",
+            "video_file",
         ):
             self._conn.execute(
                 f"CREATE INDEX IF NOT EXISTS extract_{column} ON extract({column})"
@@ -898,6 +1055,8 @@ class ExtractedIndex:
         steps = current["technique_steps"]
         ideas = current["main_ideas"]
         concept = current["concept"]
+        instructor = current["instructor"]
+        instructional = current["instructional"]
         extract = json.loads(current["extract_json"] or "{}")
         if not isinstance(extract, dict):
             extract = {}
@@ -907,6 +1066,12 @@ class ExtractedIndex:
             if name not in WRITABLE_FIELDS:
                 continue
             text = value if isinstance(value, str) else ""
+            if name == "instructor":
+                instructor = text
+                continue
+            if name == "instructional":
+                instructional = text
+                continue
             if kind == "concept":
                 if name != "concept":
                     continue
@@ -962,6 +1127,7 @@ class ExtractedIndex:
                 start_occupancy_stripped = ?, start_position_stripped = ?,
                 end_occupancy_stripped = ?, end_position_stripped = ?,
                 technique_steps = ?, main_ideas = ?, concept = ?,
+                instructor = ?, instructional = ?,
                 extract_json = ?, embedding = ?
             WHERE video_file = ? AND chapter_title = ? AND chapter_start = ?
               AND kind = ? AND array_index = ?
@@ -986,6 +1152,8 @@ class ExtractedIndex:
                 steps,
                 ideas,
                 concept,
+                instructor,
+                instructional,
                 json.dumps(extract),
                 embedding,
                 current["video_file"],
@@ -1259,7 +1427,10 @@ class ExtractedIndex:
         return array.array("f", vector).tobytes()
 
     def _row_from_sql(self, row: sqlite3.Row) -> ExtractedRow:
-        extract = json.loads(row["extract_json"] or "{}")
+        keys = row.keys()
+        extract = {}
+        if "extract_json" in keys:
+            extract = json.loads(row["extract_json"] or "{}")
         ranges = extract.get("source_time_ranges") if isinstance(extract, dict) else []
         return ExtractedRow(
             video_file=row["video_file"],
@@ -1422,6 +1593,24 @@ def _filter_values(value) -> tuple[str, ...]:
     if isinstance(value, str):
         return (value,) if value else ()
     return tuple(item for item in value if isinstance(item, str) and item)
+
+
+def _hop_value_column(field: str) -> str:
+    if field == "volume":
+        return "video_file"
+    if field in HOP_FIELDS or field == "instructor":
+        return field
+    raise TypeError(f"unsupported hop value field: {field}")
+
+
+def _hop_filter_column(field: str) -> tuple[str, bool]:
+    if field == "volume":
+        return "video_file", False
+    if field == "instructor":
+        return "instructor", False
+    if field in HOP_FIELDS:
+        return f"{field}_stripped", True
+    raise TypeError(f"unsupported hop_walk filters: {field}")
 
 
 def _library_relative(corpus_json_path) -> str:

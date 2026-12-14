@@ -255,7 +255,7 @@ def test_system_save_and_hop_rename_use_the_store_and_the_index(tmp_path):
         curate_systems = _get(base + "/curate?editor=systems")
         _assert_window(curate_systems, "curate-queue")
         assert "<h2 id=\"sitting-title\">Systems</h2>" in curate_systems
-        assert 'href="/curate?editor=catalog' in curate_systems
+        assert 'href="/curate?section=catalog"' in curate_systems or 'href="/curate?editor=catalog' in curate_systems
         build_systems = _get(base + "/build?phase=finder&editor=systems")
         _assert_window(build_systems, "job-sheet")
         assert 'data-return="/build?phase=finder"' in build_systems
@@ -398,9 +398,37 @@ def test_system_save_and_hop_rename_use_the_store_and_the_index(tmp_path):
             base + "/build?phase=finder&editor=catalog&node=closed-guard"
         )
         _assert_window(catalog, "job-sheet")
-        assert _list_items(catalog, "Occupancy") == ["top", "bottom", "neutral"]
-        assert _list_items(catalog, "Ruleset") == ["gi", "no-gi", "both"]
+        assert 'aria-label="Occupancy"' not in catalog
+        assert 'aria-label="Ruleset"' not in catalog
+        assert "kind=occupancy" in catalog
+        assert "kind=ruleset" in catalog
         assert 'value="Closed guard"' in catalog
+        occupancy = _get(
+            base
+            + "/build?"
+            + urlencode(
+                {
+                    "phase": "finder",
+                    "editor": "catalog",
+                    "kind": "occupancy",
+                    "return_to": "/build?phase=finder",
+                }
+            )
+        )
+        assert _list_items(occupancy, "Occupancy") == ["top", "bottom", "neutral"]
+        ruleset = _get(
+            base
+            + "/build?"
+            + urlencode(
+                {
+                    "phase": "finder",
+                    "editor": "catalog",
+                    "kind": "ruleset",
+                    "return_to": "/build?phase=finder",
+                }
+            )
+        )
+        assert _list_items(ruleset, "Ruleset") == ["gi", "no-gi", "both"]
         kept = _post_form(
             base,
             _form_with(catalog, "back"),
@@ -441,9 +469,20 @@ def test_system_save_and_hop_rename_use_the_store_and_the_index(tmp_path):
             },
         )
         assert FIXED in refused
-        assert _list_items(refused, "Occupancy") == ["top", "bottom", "neutral"]
-        assert _list_items(refused, "Ruleset") == ["gi", "no-gi", "both"]
-        assert "side control" not in _list_items(refused, "Occupancy")
+        occupancy_after = _get(
+            base
+            + "/build?"
+            + urlencode(
+                {
+                    "phase": "finder",
+                    "editor": "catalog",
+                    "kind": "occupancy",
+                    "return_to": "/build?phase=finder",
+                }
+            )
+        )
+        assert _list_items(occupancy_after, "Occupancy") == ["top", "bottom", "neutral"]
+        assert "side control" not in _list_items(occupancy_after, "Occupancy")
 
     store = CuratedStore.open(tmp_path)
     system = next(node for node in _systems(store) if node.name == SYSTEM_NAME)

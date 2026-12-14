@@ -13,7 +13,7 @@ from coach_app.app import CoachApp
 from coach_app.extracted_index import ExtractedIndex
 from coach_app.settings import set_extracted_index_path
 from coach_app.store import CuratedStore, EnrichmentNode
-from tests.test_coach_app_shell import _Page, _get, _post
+from tests.test_coach_app_shell import _Page, _get, _post, edit_url
 from tests.test_extracted_index import _stub_embedder, _volume
 
 IDENTIFIER = "a1b2c3d4-e5f6-4789-abcd-0123456789ab"
@@ -171,7 +171,10 @@ def test_save_placement_stores_pointer_and_decorators(tmp_path):
         home = _get(base + "/curate")
         assert "<h2 class=\"find-title\">Find</h2>" in home or 'class="find-title">Find</h2>' in home
         queue = _get(base + "/curate?" + urlencode({"find": "elbow"}))
-        href = next(href for href, label in _Page(queue).links if label == ELBOW)
+        assert 'id="queue-edit"' in queue
+        assert 'class="edit-selected"' in queue
+        assert 'class="queue-pick"' in queue
+        href = edit_url(queue, ELBOW)
         opened = _get(base + href)
         matches = _matches(opened)
         assert len(matches) <= 3
@@ -274,23 +277,51 @@ def test_filters_show_status_and_a_chosen_hop_stays_on_the_row(tmp_path):
         details_tag = home[home.rfind("<", 0, home.index('id="advanced-search"')) : home.index('id="advanced-search"') + 1]
         assert details_tag.startswith("<details")
         assert " open" not in details_tag
-        assert "Volume" in home.split('id="advanced-search"', 1)[1]
+        assert 'class="hop-acc"' in home
+        drawer_body = home.split('id="advanced-search"', 1)[1].split("</details>", 1)[0]
+        hops = re.findall(
+            r'name="hop" value="([^"]+)"',
+            drawer_body.split("</nav>", 1)[0],
+        )
+        assert hops == [
+            "named_move",
+            "ruleset",
+            "start_occupancy",
+            "end_occupancy",
+            "start_position",
+            "end_position",
+            "move_type",
+            "instructor",
+            "volume",
+        ]
+        assert "Name" in drawer_body
+        assert "Type of move" in drawer_body
+        assert "Instructor" in drawer_body
+        assert ">Volume <" in drawer_body or "Volume <span" in drawer_body
+        assert 'name="hop"' in drawer_body
+        assert "<select" not in drawer_body
+        look_at = home.index('class="look"')
+        drawer_at = home.index('id="advanced-search"')
+        filters_at = home.index('class="filter-bar"')
+        assert look_at < drawer_at < filters_at
         techniques = _get(base + "/curate?" + urlencode({"show": "techniques"}))
         assert ELBOW in techniques
         assert "A high posture has no home yet." not in techniques
         concepts = _get(base + "/curate?" + urlencode({"show": "concepts"}))
         assert "A high posture has no home yet." in concepts
-        assert ELBOW not in concepts
+        concept_queue = concepts.split('class="queue-table"', 1)[1].split("</table>", 1)[0]
+        assert ELBOW not in concept_queue
         unreviewed = _get(base + "/curate?" + urlencode({"status": "unreviewed"}))
-        assert ELBOW not in unreviewed
+        unreviewed_queue = unreviewed.split('class="queue-table"', 1)[1].split("</table>", 1)[0]
+        assert ELBOW not in unreviewed_queue
         filtered = _get(
-            base + "/curate?" + urlencode({"volume": VIDEO, "show": "all"})
+            base + "/curate?" + urlencode({"named_move": ELBOW, "show": "all"})
         )
         chips = filtered.split('class="hop-chips"', 1)[1].split("</div>", 1)[0]
-        assert "Volume" in chips
-        assert VIDEO in chips
-        assert chips.index("Volume") < filtered.index('id="advanced-search"') - filtered.index('class="hop-chips"') or "Volume" in chips
-        href = next(href for href, label in _Page(filtered).links if label == ELBOW)
+        assert "Name" in chips
+        assert ELBOW in chips
+        assert filtered.index('class="hop-chips"') < filtered.index('id="advanced-search"')
+        href = edit_url(filtered, ELBOW)
         opened = _get(base + href)
         form = next(
             item
@@ -299,7 +330,7 @@ def test_filters_show_status_and_a_chosen_hop_stays_on_the_row(tmp_path):
         )
         returned = _post_form(base, form, action="back")
         chips = returned.split('class="hop-chips"', 1)[1].split("</div>", 1)[0]
-        assert VIDEO in chips
+        assert ELBOW in chips
         assert 'role="dialog"' not in returned
     assert _technique(location).status == "reviewed"
 
@@ -311,7 +342,7 @@ def test_unreviewed_row_accepts_then_places_without_a_second_slide(tmp_path):
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")
         queue = _get(base + "/curate?" + urlencode({"find": "elbow"}))
-        href = next(href for href, label in _Page(queue).links if label == ELBOW)
+        href = edit_url(queue, ELBOW)
         opened = _get(base + href)
         assert "is-open" in opened.split('class="detail-window', 1)[1].split(">", 1)[0]
         sitting = _Placement(opened)

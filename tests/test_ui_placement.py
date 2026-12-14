@@ -12,6 +12,7 @@ from urllib.request import urlopen
 
 from coach_app.app import CoachApp
 from coach_app.placement import citations_for_design_mark, citations_for_lesson
+from tests.test_coach_app_shell import edit_url
 from tests.test_curate_concept import (
     BARE_NOTES,
     CONCEPT,
@@ -72,7 +73,7 @@ def test_concept_places_from_curate_and_the_pass_is_gone(tmp_path):
             status = 200
         opened = _open(base)
         queue = _get(base + "/curate?find=hooks&show=concepts")
-        href = _link(queue, CONCEPT)
+        href = edit_url(queue, CONCEPT)
         searched = _get(base + href + "&named_move_search=Hook+hip")
         chosen = _get(base + _link(searched, HOOK_HIP))
         _post_form(

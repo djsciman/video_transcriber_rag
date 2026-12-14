@@ -4,6 +4,8 @@ import inspect
 import os
 import subprocess
 import sys
+import re
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError
@@ -72,15 +74,67 @@ class _Page(HTMLParser):
         return " ".join(part.strip() for part in self.text_parts if part.strip())
 
 
+def row_pick(markup: str, label: str) -> str:
+    match = re.search(
+        r'data-pick="([^"]*)"(?:(?!</li>)(?!</tr>).)*class="queue-pick"[^>]*>'
+        + re.escape(label)
+        + r"</button>",
+        markup,
+        re.S,
+    )
+    if match is None:
+        raise AssertionError(f"no queue pick for {label!r}")
+    return unescape(match.group(1))
+
+
+def queue_labels(markup: str) -> list[str]:
+    return re.findall(r'class="queue-pick"[^>]*>([^<]+)', markup)
+
+
+def queue_label(markup: str, fragment: str) -> str:
+    return next(label for label in queue_labels(markup) if fragment in label)
+
+
+def edit_url(markup: str, *labels: str) -> str:
+    match = re.search(r'<form id="queue-edit"[^>]*action="([^"]*)"', markup)
+    path = match.group(1) if match else "/accept"
+    pairs = []
+    block = re.search(r'<form id="queue-edit"[^>]*>(.*?)</form>', markup, re.S)
+    if block:
+        for tag in re.findall(r"<input[^>]*>", block.group(1)):
+            name = re.search(r'name="([^"]+)"', tag)
+            value = re.search(r'value="([^"]*)"', tag)
+            if name:
+                pairs.append(
+                    (
+                        unescape(name.group(1)),
+                        unescape(value.group(1) if value else ""),
+                    )
+                )
+    for label in labels:
+        pairs.append(("pick", row_pick(markup, label)))
+    encoded = urlencode(pairs)
+    return path + (("?" + encoded) if encoded else "")
+
+
 def _get(url: str) -> str:
     with urlopen(url, timeout=5) as response:
         return response.read().decode("utf-8")
 
 
-def _post(url: str, fields: dict[str, str]) -> str:
+def _post(url: str, fields) -> str:
+    if isinstance(fields, dict):
+        pairs = []
+        for key, value in fields.items():
+            if isinstance(value, (list, tuple)):
+                pairs.extend((key, item) for item in value)
+            else:
+                pairs.append((key, value))
+    else:
+        pairs = list(fields)
     request = Request(
         url,
-        data=urlencode(fields).encode("utf-8"),
+        data=urlencode(pairs).encode("utf-8"),
         method="POST",
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
