@@ -250,7 +250,7 @@ def test_coach_opens_a_topic_from_build_and_reads_the_memo(tmp_path):
     assert tight_waist.movement in same
     assert knee_cut.movement not in same
     assert "John Danaher" in same
-    assert "Half Guard BJJ Fundamentals - Go Further Faster" in same
+    assert "Half Guard - Go Further Faster" in same
     assert underhook.volume in same
     assert "Getting to Underhooks" in same
     for bullet in _knee_lever_bullets():

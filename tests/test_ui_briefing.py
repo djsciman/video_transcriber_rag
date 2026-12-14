@@ -182,7 +182,7 @@ def test_same_ruleset_citations_show_bullets_and_playback(tmp_path):
     assert tight_waist.movement in same
     assert knee_cut.movement not in same
     assert "John Danaher" in same
-    assert "Half Guard BJJ Fundamentals - Go Further Faster" in same
+    assert "Half Guard - Go Further Faster" in same
     assert "Getting to Underhooks" in same
     for bullet in _knee_lever_bullets():
         assert bullet in same
