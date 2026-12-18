@@ -17,6 +17,7 @@ from coach_app.field_grid import (
     join_hop_values,
     split_hop_values,
 )
+from coach_app.marks import catalog_values, instructor_mark, menu_html, value_html
 from coach_app.queue_table import apply_sort, render_queue_table
 from coach_app.settings import extracted_index_path, transcript_folder, video_root
 
@@ -210,15 +211,38 @@ def _technique_grid(row, fields=None, options=()) -> str:
     )
 
 
+_MENU_FIELDS = {
+    "ruleset",
+    "start_occupancy",
+    "end_occupancy",
+    "start_position",
+    "end_position",
+    "move_type",
+}
+
+
 def _attribute_inputs(row, specs) -> str:
     parts = ['<fieldset class="attributes">\n', "<legend>Attributes</legend>\n"]
     for name, label, _long in specs:
         value = getattr(row, name) or ""
+        if name in _MENU_FIELDS:
+            parts.append(
+                menu_html(
+                    name,
+                    label,
+                    catalog_values(name),
+                    value,
+                    element_id=f"attr-{name}",
+                )
+            )
+            continue
+        badge = instructor_mark(value) if name == "instructor" and value else ""
         parts.append(
             f'<label for="attr-{html.escape(name, quote=True)}">{html.escape(label)}</label>\n'
+            f'<span class="instructor-field">{badge}'
             f'<input id="attr-{html.escape(name, quote=True)}" '
             f'name="{html.escape(name, quote=True)}" type="text" '
-            f'value="{html.escape(value, quote=True)}">\n'
+            f'value="{html.escape(value, quote=True)}"></span>\n'
         )
     parts.append("</fieldset>\n")
     return "".join(parts)
@@ -740,6 +764,7 @@ def _hop_chip_views(fields, words: str, find: str, kind: str) -> list[dict[str, 
             chips.append(
                 {
                     "label": f"{label}: {value}",
+                    "html": f"{html.escape(label)}: {value_html(name, value)}",
                     "href": "/accept?" + urlencode(pairs),
                 }
             )
@@ -788,6 +813,9 @@ def hop_browse_markup(
         ]
     remaining_total = len(remaining)
     remaining = remaining[:20] if long else remaining[:40]
+    remaining = [
+        {"value": value, "html": value_html(open_name, value)} for value in remaining
+    ]
     field_views = [
         {
             "name": name,

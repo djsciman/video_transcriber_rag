@@ -13,7 +13,7 @@
 <p class="count">{% if remaining_total > remaining|length %}Showing {{ remaining|length }} of {{ remaining_total }}. Type to narrow.{% else %}{{ remaining|length }} remaining{% endif %}</p>
 <div class="hop-values">
 {% for value in remaining %}
-<button type="submit" name="{{ open_name }}" value="{{ value }}">{{ value }}</button>
+<button type="submit" name="{{ open_name }}" value="{{ value.value }}">{{ value.html|safe }}</button>
 {% else %}
 <div class="empty">No remaining values.</div>
 {% endfor %}

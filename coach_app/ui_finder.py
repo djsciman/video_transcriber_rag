@@ -348,7 +348,7 @@ def _search_results(hits: tuple[EnrichmentNode, ...]) -> str:
             detail += " · " + html.escape(", ".join(node.cross_refs))
         items.append(
             '<div class="leaf">'
-            f'<div class="name">{html.escape(node.name)}</div>'
+            f'<div class="name">{_marked_node(node)}</div>'
             f'<div class="xref">{detail}</div>'
             "</div>"
         )
@@ -378,6 +378,7 @@ def _starts_panel(
                     action="select_start",
                     fields={"start": node.id},
                     label=node.name,
+                    label_html=_marked_node(node),
                     selected=walk["start"] == node.id,
                     node_id=node.id,
                     target=target,
@@ -403,6 +404,7 @@ def _types_panel(
                 action="select_type",
                 fields={"type_of_move": node.id},
                 label=node.name,
+                label_html=_marked_node(node),
                 selected=walk["type_of_move"] == node.id,
                 node_id=node.id,
                 target=target,
@@ -429,6 +431,7 @@ def _ends_panel(
                 action="select_end",
                 fields={"end": node.id},
                 label=node.name,
+                label_html=_marked_node(node),
                 selected=walk["end"] == node.id,
                 extra=node.kind,
                 node_id=node.id,
@@ -465,7 +468,7 @@ def _leaves_panel(leaves: tuple[EnrichmentNode, ...], walk: dict[str, str]) -> s
                 f'data-node-id="{html.escape(node.id, quote=True)}" '
                 'aria-controls="organize">'
                 f'<div class="name">{html.escape(node.name)} '
-                f'<span class="count">{html.escape(node.ruleset or "both")}</span></div>'
+                f'<span class="count">{_marked_node_ruleset(node)}</span></div>'
                 f"{aliases}{refs}"
                 "</div>"
             )
@@ -603,6 +606,7 @@ def _select_row(
     node_id: str,
     target: _Target,
     extra: str = "",
+    label_html: str = "",
 ) -> str:
     hidden = [
         f'<input type="hidden" name="action" value="{html.escape(action, quote=True)}">'
@@ -623,9 +627,29 @@ def _select_row(
         + _hidden_markup(target)
         + f'<button type="submit" class="row{on}" role="treeitem" tabindex="0" '
         f'data-node-id="{html.escape(node_id, quote=True)}" '
-        f'aria-controls="organize">{html.escape(label)}{count}</button>'
+        f'aria-controls="organize">{label_html or html.escape(label)}{count}</button>'
         "</form>"
     )
+
+
+def _marked_node(node) -> str:
+    from coach_app.marks import value_html
+
+    if node.kind == "position":
+        return value_html("start_position", node.name)
+    if node.kind == "submission":
+        return value_html("end_position", node.name)
+    if node.kind == "type of move":
+        return value_html("move_type", node.name)
+    if node.kind == "named move":
+        return html.escape(node.name)
+    return html.escape(node.name)
+
+
+def _marked_node_ruleset(node) -> str:
+    from coach_app.marks import value_html
+
+    return value_html("ruleset", node.ruleset or "both")
 
 
 def _field(fields: dict[str, list[str]], name: str, default: str = "") -> str:

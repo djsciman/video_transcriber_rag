@@ -8,3 +8,4 @@ import pytest
 @pytest.fixture(autouse=True)
 def isolate_coach_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("COACH_APP_SETTINGS_PATH", str(tmp_path / "coach-settings.json"))
+    monkeypatch.setenv("COACH_APP_WIKIDATA", "0")

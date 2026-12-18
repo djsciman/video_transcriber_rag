@@ -191,6 +191,10 @@ class _SittingPage(HTMLParser):
         self._textarea: str | None = None
         self._textarea_chunks: list[str] = []
         self._button: dict[str, str] | None = None
+        self._select: str | None = None
+        self._option_value = ""
+        self._option_selected = False
+        self._select_values: list[str] = []
         self.feed(markup)
 
     def handle_starttag(self, tag, attrs) -> None:
@@ -218,11 +222,27 @@ class _SittingPage(HTMLParser):
                 "tabindex": attrs.get("tabindex", ""),
                 "label": "",
             }
+        elif tag == "select" and self._form is not None:
+            self._select = attrs.get("name", "")
+            self._select_values = []
+        elif tag == "option" and self._form is not None and self._select:
+            self._option_value = attrs.get("value", "")
+            self._option_selected = "selected" in attrs
 
     def handle_endtag(self, tag) -> None:
         if tag == "textarea" and self._form is not None and self._textarea:
             self._form["textareas"][self._textarea] = "".join(self._textarea_chunks)
             self._textarea = None
+        elif tag == "option" and self._form is not None and self._select:
+            if self._option_selected:
+                self._select_values.append(self._option_value)
+            self._option_value = ""
+            self._option_selected = False
+        elif tag == "select" and self._form is not None and self._select:
+            self._form["inputs"][self._select] = (
+                self._select_values[0] if self._select_values else ""
+            )
+            self._select = None
         elif tag == "button" and self._form is not None and self._button is not None:
             self._button["label"] = " ".join(self._button["label"].split())
             self._form["buttons"].append(self._button)

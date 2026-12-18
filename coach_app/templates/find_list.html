@@ -3,7 +3,7 @@
 {% if hop_chips %}
 <div class="hop-chips">
 {% for chip in hop_chips %}
-<a class="chip-x" href="{{ chip.href }}">{{ chip.label }} ×</a>
+<a class="chip-x" href="{{ chip.href }}">{{ chip.html|safe }} ×</a>
 {% endfor %}
 </div>
 {% endif %}

@@ -1,0 +1,12 @@
+Icons are CC BY 3.0 from https://game-icons.net. Transparent foreground only.
+The app recolors them with currentColor. It does not load game-icons.net at runtime.
+
+guard.svg — bordered shield by Lorc. https://game-icons.net/1x1/lorc/bordered-shield.html
+knot.svg — knot by Delapouite. https://game-icons.net/1x1/delapouite/knot.html
+turtle.svg — turtle shell by Lorc. https://game-icons.net/1x1/lorc/turtle-shell.html
+weight.svg — weight by Delapouite. https://game-icons.net/1x1/delapouite/weight.html
+gate.svg — open gate by Delapouite. https://game-icons.net/1x1/delapouite/open-gate.html
+backpack.svg — backpack by Delapouite. https://game-icons.net/1x1/delapouite/backpack.html
+standing.svg — person by Delapouite. https://game-icons.net/1x1/delapouite/person.html
+circle.svg — plain circle by Delapouite. https://game-icons.net/1x1/delapouite/plain-circle.html
+submission.svg — rope coil by Delapouite. https://game-icons.net/1x1/delapouite/rope-coil.html

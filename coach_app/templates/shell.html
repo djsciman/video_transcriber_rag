@@ -37,7 +37,16 @@
 <input id="extracted_index" name="extracted_index" type="text" value="{{ extracted_index }}">
 <button type="submit">Save</button>
 </form>
+<p class="icon-credit">{{ icon_credit }}</p>
+{% if commons_credits %}
+<ul class="commons-credits">
+{% for item in commons_credits %}
+<li>{{ item.name }}. Photo by {{ item.author }}. {{ item.license }}. <a href="{{ item.source }}">{{ item.source }}</a></li>
+{% endfor %}
+</ul>
+{% endif %}
 </div>
 </div>
+<script>{{ mark_script|safe }}</script>
 </body>
 </html>

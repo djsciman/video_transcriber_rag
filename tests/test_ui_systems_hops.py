@@ -4,6 +4,7 @@ One HTTP sitting saves a catalog system and renames a hop. Both results are
 read back through the curated store and the extracted index.
 """
 
+import re
 from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urlencode
@@ -212,7 +213,7 @@ def _list_items(markup: str, label: str) -> list[str]:
     chunk = markup.split(f'aria-label="{label}"', 1)[1]
     chunk = chunk.split("</ul>", 1)[0]
     return [
-        part.split("</li>", 1)[0].strip()
+        re.sub(r"<[^>]+>", "", part.split("</li>", 1)[0]).strip()
         for part in chunk.split("<li>")[1:]
     ]
 

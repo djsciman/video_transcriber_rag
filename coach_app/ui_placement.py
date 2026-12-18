@@ -157,10 +157,16 @@ def _proposed_leaf(store: CuratedStore, node: EnrichmentNode | None) -> str:
     return (
         '<div class="leaf">'
         f'<div class="name">Proposed: {html.escape(node.name)} '
-        f'<span class="xref">{html.escape(node.ruleset or "both")}</span></div>'
+        f'<span class="xref">{_ruleset_mark(node)}</span></div>'
         f"{path_html}{aliases}"
         "</div>\n"
     )
+
+
+def _ruleset_mark(node: EnrichmentNode) -> str:
+    from coach_app.marks import value_html
+
+    return value_html("ruleset", node.ruleset or "both")
 
 
 def _named_move_path(store: CuratedStore, node: EnrichmentNode) -> str:
