@@ -105,6 +105,13 @@ def descending_from(value: str) -> bool:
     return str(value or "").strip().lower() in {"desc", "descending", "1"}
 
 
+def _row_kind(row) -> str:
+    kind = getattr(row, "kind", "") or ""
+    if kind in {"technique", "concept"}:
+        return kind
+    return ""
+
+
 def cell_value(row, key: str) -> str:
     kind = getattr(row, "kind", "") or "technique"
     if key == "type":
@@ -242,6 +249,7 @@ def render_queue_table(
             {
                 "opener": item.get("opener", ""),
                 "pick": item["pick"],
+                "kind": _row_kind(row),
                 "status": getattr(row, "status", "") or "",
                 "cells": row_cells(row, columns),
             }

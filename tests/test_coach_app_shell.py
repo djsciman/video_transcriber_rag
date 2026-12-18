@@ -111,6 +111,16 @@ def edit_url(markup: str, *labels: str) -> str:
                         unescape(value.group(1) if value else ""),
                     )
                 )
+    for tag in re.findall(r"<input[^>]*form=\"queue-edit\"[^>]*>", markup):
+        name = re.search(r'name="([^"]+)"', tag)
+        value = re.search(r'value="([^"]*)"', tag)
+        if name and name.group(1) != "pick":
+            pairs.append(
+                (
+                    unescape(name.group(1)),
+                    unescape(value.group(1) if value else ""),
+                )
+            )
     for label in labels:
         pairs.append(("pick", row_pick(markup, label)))
     encoded = urlencode(pairs)

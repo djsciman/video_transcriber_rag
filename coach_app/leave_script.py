@@ -125,6 +125,25 @@ LEAVE_SCRIPT = """
     syncFormPicks();
     applyGridSelection();
   });
+  function openQueueRow(row) {
+    var box = boxFor(row);
+    var form = document.getElementById("queue-edit");
+    if (!box || !form) return;
+    pickBoxes().forEach(function (item) { item.checked = item === box; });
+    box.checked = true;
+    refreshSelect();
+    syncFormPicks();
+    applyGridSelection();
+    if (form.requestSubmit) form.requestSubmit();
+    else form.submit();
+  }
+  document.addEventListener("dblclick", function (event) {
+    if (event.target.closest(".vg-th, .vg-toolbar, .vg-resize-handle")) return;
+    var row = event.target.closest(".queue-grid .vg-tr.queue-row, table.queue-table tr.queue-row");
+    if (!row) return;
+    event.preventDefault();
+    openQueueRow(row);
+  });
   Array.prototype.forEach.call(document.querySelectorAll("ul.queue, ul.authored, table.queue-table"), function (list) {
     list.addEventListener("keydown", function (event) {
       var items = Array.prototype.slice.call(list.querySelectorAll(".queue-pick"));
@@ -173,7 +192,10 @@ LEAVE_SCRIPT = """
     table.querySelectorAll("tbody tr").forEach(function (tr) {
       if (tr.classList.contains("queue-empty")) return;
       if (!tr.querySelector("td")) return;
-      var rec = { _pick: tr.getAttribute("data-pick") || "" };
+      var rec = {
+        _pick: tr.getAttribute("data-pick") || "",
+        _kind: tr.getAttribute("data-kind") || ""
+      };
       tr.querySelectorAll("td").forEach(function (td, index) {
         var key = td.getAttribute("data-field") || (fields[index] && fields[index].field) || ("c" + index);
         rec[key] = td.innerHTML;
@@ -196,6 +218,9 @@ LEAVE_SCRIPT = """
       if (!row) return;
       tr.classList.add("queue-row");
       if (row._pick) tr.setAttribute("data-pick", row._pick);
+      if (row._kind === "technique" || row._kind === "concept") {
+        tr.setAttribute("data-kind", row._kind);
+      }
       tr.classList.toggle("is-selected", !!(grid.state && grid.state.selected.has(row.__vgid)));
     });
   }
@@ -423,7 +448,187 @@ LEAVE_SCRIPT = """
       leaveThen(function () { form.requestSubmit(submitter); });
     });
   }
+  var scrollKey = "coach-app-scroll-y";
+  function saveScroll() {
+    try {
+      sessionStorage.setItem(scrollKey, String(window.scrollY || window.pageYOffset || 0));
+    } catch (err) {}
+  }
+  function restoreScroll() {
+    try {
+      var raw = sessionStorage.getItem(scrollKey);
+      if (raw == null || raw === "") return;
+      var y = Number(raw);
+      if (!isFinite(y)) return;
+      window.scrollTo(0, y);
+    } catch (err) {}
+  }
+  function reenableFindFields() {
+    Array.prototype.forEach.call(
+      document.querySelectorAll("[data-coach-reenable='1']"),
+      function (input) {
+        input.disabled = false;
+        delete input.dataset.coachReenable;
+      }
+    );
+  }
+  function scrubFindForm(form) {
+    if (!form) return;
+    var drawer = form.querySelector("#advanced-search");
+    if (drawer && !drawer.open) {
+      Array.prototype.forEach.call(
+        drawer.querySelectorAll("input, select, textarea, button"),
+        function (input) {
+          if (input.disabled) return;
+          if (input.closest("summary")) return;
+          input.disabled = true;
+          input.dataset.coachReenable = "1";
+        }
+      );
+    }
+    Array.prototype.forEach.call(form.querySelectorAll('input[name="hop_q"]'), function (input) {
+      if (input.disabled) return;
+      if (String(input.value || "").trim()) return;
+      input.disabled = true;
+      input.dataset.coachReenable = "1";
+    });
+  }
+  function bindScrollLock() {
+    document.addEventListener(
+      "click",
+      function (event) {
+        if (event.target.closest("a, button, summary, input, label, select")) {
+          saveScroll();
+        }
+      },
+      true
+    );
+    window.addEventListener("beforeunload", saveScroll);
+    document.body.addEventListener("htmx:beforeRequest", function (event) {
+      saveScroll();
+      var source = event.detail && event.detail.elt;
+      var form = source && source.closest ? source.closest("form.find-well") : null;
+      if (!form && source && source.tagName === "FORM" && source.classList.contains("find-well")) {
+        form = source;
+      }
+      scrubFindForm(form);
+    });
+    document.body.addEventListener("htmx:afterRequest", reenableFindFields);
+    document.body.addEventListener("htmx:afterSwap", function () {
+      reenableFindFields();
+      restoreScroll();
+      window.requestAnimationFrame(restoreScroll);
+    });
+    document.body.addEventListener("htmx:historyRestore", function () {
+      window.requestAnimationFrame(restoreScroll);
+    });
+  }
+  function ensureAdvancedHidden(open) {
+    var nodes = document.querySelectorAll(
+      "#find-list, form.find-well, #advanced-search, form#queue-edit"
+    );
+    Array.prototype.forEach.call(nodes, function (host) {
+      if (!host) return;
+      var existing = host.querySelectorAll('input[name="advanced"]');
+      if (!open) {
+        Array.prototype.forEach.call(existing, function (input) {
+          input.parentNode.removeChild(input);
+        });
+        return;
+      }
+      if (existing.length) {
+        Array.prototype.forEach.call(existing, function (input) {
+          input.value = "1";
+        });
+        return;
+      }
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "advanced";
+      input.value = "1";
+      if (host.id === "find-list" || host.id === "queue-edit") {
+        input.setAttribute("form", "queue-edit");
+      }
+      host.insertBefore(input, host.firstChild);
+    });
+  }
+  function isQueuePath(pathname) {
+    return pathname === "/accept" || pathname === "/curate" || pathname === "/";
+  }
+  function withAdvancedFlag(href, open) {
+    try {
+      var url = new URL(href, window.location.origin);
+      if (!isQueuePath(url.pathname)) return href;
+      if (open) url.searchParams.set("advanced", "1");
+      else url.searchParams.delete("advanced");
+      return url.pathname + url.search + url.hash;
+    } catch (err) {
+      return href;
+    }
+  }
+  function advancedIsOpen() {
+    var panel = document.getElementById("advanced-search");
+    if (panel) return !!panel.open;
+    try {
+      return new URL(window.location.href).searchParams.get("advanced") === "1";
+    } catch (err) {
+      return false;
+    }
+  }
+  function rewriteQueueLinks(open) {
+    Array.prototype.forEach.call(document.querySelectorAll("a[href]"), function (anchor) {
+      if (anchor.closest(".job-tabs, .job-bar, header, #settings-panel")) return;
+      var href = anchor.getAttribute("href");
+      if (!href || href.charAt(0) !== "/") return;
+      var next = withAdvancedFlag(href, open);
+      if (next !== href) anchor.setAttribute("href", next);
+    });
+  }
+  function syncAdvancedOpen(open) {
+    var url = new URL(window.location.href);
+    if (open) url.searchParams.set("advanced", "1");
+    else url.searchParams.delete("advanced");
+    var next = url.pathname + url.search + url.hash;
+    if (next !== window.location.pathname + window.location.search + window.location.hash) {
+      history.replaceState(history.state, "", next);
+    }
+    ensureAdvancedHidden(open);
+    rewriteQueueLinks(open);
+  }
+  function bindAdvancedSearch() {
+    document.addEventListener(
+      "toggle",
+      function (event) {
+        var panel = event.target;
+        if (!panel || panel.id !== "advanced-search") return;
+        syncAdvancedOpen(!!panel.open);
+      },
+      true
+    );
+    // Kind/Show/chip links are rendered before the toggle; patch href on click
+    // so a just-opened drawer is not lost to a stale link.
+    document.addEventListener(
+      "click",
+      function (event) {
+        var anchor = event.target.closest("a[href]");
+        if (!anchor) return;
+        if (anchor.closest(".job-tabs, .job-bar, header, #settings-panel")) return;
+        var href = anchor.getAttribute("href");
+        if (!href || href.charAt(0) !== "/") return;
+        var next = withAdvancedFlag(href, advancedIsOpen());
+        if (next !== href) anchor.setAttribute("href", next);
+      },
+      true
+    );
+    document.body.addEventListener("htmx:afterSwap", function () {
+      rewriteQueueLinks(advancedIsOpen());
+    });
+  }
   function start() {
+    bindScrollLock();
+    bindAdvancedSearch();
+    restoreScroll();
+    window.requestAnimationFrame(restoreScroll);
     mountGrids();
     refreshSelect();
     bindSitting();

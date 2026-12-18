@@ -32,8 +32,10 @@ from coach_app.ui_accept import (
     _player_pane,
     _shown_steps,
     _siblings,
+    corpus_prompt,
     hop_browse_markup,
     opener_id,
+    step_note,
 )
 from coach_app.cleanup import cleanup_volume
 from coach_app.enrichment import suggest_named_moves
@@ -543,6 +545,7 @@ _FILTERS = (
     "find_mode",
     "show",
     "status",
+    "advanced",
     "hop",
     "hop_q",
     "volume",
@@ -574,6 +577,8 @@ _PLACEMENT = (
     "curated",
     "authored",
     "warn",
+    "corpus",
+    "then",
 )
 _RULESETS = ("gi", "no-gi", "both")
 _OCCUPANCIES = ("top", "bottom", "neutral")
@@ -634,11 +639,11 @@ def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
             index,
             fields,
             rows if _text(fields, "find") else (),
-            extra_hiddens=_browse_hiddens(fields),
+            extra_hiddens=[],
             hop_filters=_selected_hops(fields),
         )
         if partial:
-            return _find_list(fields, rows, banner=banner, browse=browse)
+            return _find_panel(fields, rows, banner=banner, browse=browse)
     finally:
         if index is not None:
             index.close()
@@ -739,32 +744,36 @@ def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
         row = rows[0] if rows else None
         if index is None or row is None:
             return _query(fields, curated=None, **_cleared_identity())
-        if action == "add_technique":
-            created = index.add_unreviewed_technique(row)
-            return _focus_row(fields, created, settled=False)
-        if action == "add_concept":
-            created = index.add_unreviewed_concept(row)
-            return _focus_row(fields, created, settled=False)
         if action == "save":
+            wrote = False
             for item in rows:
                 if item.status != "reviewed":
                     index.save(item, _edits(item, fields, baseline=rows[0]))
-            return _focus_row(fields, row, settled=True)
-        if action in {"save_and_accept", "save_and_accept_yes"}:
+                    wrote = True
+            if not wrote:
+                return _focus_row(fields, row, settled=True)
+            return _focus_row(
+                fields, row, settled=False, corpus="ask", then="stay", rows=rows
+            )
+        if action == "save_and_accept":
+            wrote = False
             for item in rows:
                 if item.status == "reviewed":
                     continue
-                if item.kind == "concept":
-                    write_corpus = _text(fields, "write_back") == "yes"
-                else:
-                    write_corpus = action == "save_and_accept_yes"
-                index.save_and_accept(
-                    item,
-                    _edits(item, fields, baseline=rows[0]),
-                    write_back_corpus=write_corpus,
-                    corpus_root=_corpus_root() if write_corpus else None,
-                )
-            return _focus_row(fields, row, settled=True)
+                index.save_and_accept(item, _edits(item, fields, baseline=rows[0]))
+                wrote = True
+            if not wrote:
+                return _focus_row(fields, row, settled=True)
+            return _focus_row(
+                fields, row, settled=True, corpus="ask", then="settle", rows=rows
+            )
+        if action in {"write_corpus", "skip_corpus"}:
+            if action == "write_corpus":
+                root = _corpus_root()
+                for item in rows:
+                    index.save(item, {}, write_back_corpus=True, corpus_root=root)
+            settle = _text(fields, "then") == "settle"
+            return _focus_row(fields, row, settled=settle, rows=rows)
         if action == "save_placement":
             written = None
             named_move_id = _text(fields, "named_move_id")
@@ -843,6 +852,15 @@ def _queue_section(store, fields, rows, *, detail, banner, browse) -> str:
 
 
 def _find_form(fields, rows, *, banner, browse) -> str:
+    return (
+        '<form class="find-well" method="get" action="/curate" '
+        'hx-get="/curate" hx-target="#find-panel" hx-swap="outerHTML" hx-push-url="true">\n'
+        f"{_find_panel(fields, rows, banner=banner, browse=browse)}"
+        "</form>\n"
+    )
+
+
+def _find_panel(fields, rows, *, banner, browse) -> str:
     find = _text(fields, "find")
     mode = _text(fields, "find_mode") or "words"
     placeholder = (
@@ -852,9 +870,15 @@ def _find_form(fields, rows, *, banner, browse) -> str:
     )
     words_on = ' class="active" aria-pressed="true"' if mode != "sentence" else ' aria-pressed="false"'
     sentence_on = ' class="active" aria-pressed="true"' if mode == "sentence" else ' aria-pressed="false"'
+    filter_hiddens = []
+    for key, _label, _long in ADVANCED_SEARCH_HOPS:
+        for value in _values(fields, key):
+            filter_hiddens.append(
+                f'<input type="hidden" name="{escape(key, quote=True)}" '
+                f'value="{escape(value, quote=True)}">'
+            )
     return (
-        '<form class="find-well" method="get" action="/curate" '
-        'hx-get="/curate" hx-target="#find-list" hx-swap="outerHTML" hx-push-url="true">\n'
+        '<div id="find-panel">\n'
         '<h2 class="find-title">Find</h2>\n'
         '<div class="look">\n'
         f'<input id="find" name="find" type="search" aria-label="Find" '
@@ -865,8 +889,9 @@ def _find_form(fields, rows, *, banner, browse) -> str:
         "</div>\n"
         f'<button class="find" type="submit" name="find_mode" value="{escape(mode, quote=True)}">Find</button>\n'
         "</div>\n"
-        f"{_find_list(fields, rows, banner=banner, browse=browse)}"
-        "</form>\n"
+        + "".join(filter_hiddens)
+        + _find_list(fields, rows, banner=banner, browse=browse)
+        + "</div>\n"
     )
 
 
@@ -941,9 +966,17 @@ def _filter_link(fields, label, *, on, show=None, status=None) -> str:
     over["warn"] = None
     over["pick"] = None
     if show is not None:
+        # Reset the in-drawer hop field cursor; keep advanced=1 and hop chips.
         over["hop"] = None
         over["hop_q"] = None
-    mark = ' class="active"' if on else ""
+    classes = []
+    if show == "techniques":
+        classes.append("kind-technique")
+    elif show == "concepts":
+        classes.append("kind-concept")
+    if on:
+        classes.append("active")
+    mark = f' class="{" ".join(classes)}"' if classes else ""
     href = _query(fields, **over)
     return f'<a{mark} href="{escape(href, quote=True)}">{escape(label)}</a>'
 
@@ -978,11 +1011,15 @@ def _chips(fields) -> str:
 
 
 def _advanced(fields, browse) -> str:
-    opened = bool(_selected_hops(fields)) or bool(_text(fields, "hop"))
+    opened = _text(fields, "advanced") == "1"
     mark = " open" if opened else ""
+    flag = (
+        '<input type="hidden" name="advanced" value="1">\n' if opened else ""
+    )
     return (
         f'<details id="advanced-search" class="hop-drawer"{mark}>\n'
         "<summary>Advanced Search</summary>\n"
+        f"{flag}"
         f"{browse}"
         "</details>\n"
     )
@@ -1011,6 +1048,8 @@ def _browse_hiddens(fields) -> list[dict[str, str]]:
     status = _text(fields, "status")
     if status and status != "all":
         extra.append({"name": "status", "value": status})
+    if _text(fields, "advanced") == "1":
+        extra.append({"name": "advanced", "value": "1"})
     for key, _label, _long in ADVANCED_SEARCH_HOPS:
         for value in _values(fields, key):
             extra.append({"name": key, "value": value})
@@ -1074,6 +1113,9 @@ def _window(app, fields, rows) -> str:
             "</form>\n"
         )
     state, body = _with_player(state, body, app, rows)
+    if _text(fields, "corpus") == "ask":
+        hidden = _hiddens(fields, _FILTERS + _IDENTITY)
+        body += corpus_prompt("/curate", hidden + "\n", _text(fields, "then") or "stay")
     return render_template("catalog_window.html", state=state, body=body)
 
 
@@ -1111,27 +1153,14 @@ def _accept_form(app, fields, rows) -> str:
         href_for = lambda item: _row_href(fields, item)
         if row.kind == "concept":
             field = _concept_field(row) + _siblings(siblings, href_for)
-            yes = ""
             title = batch_title(len(rows), row.concept or "Concept")
         else:
             editor = _editor_fields(fields)
             options = _hop_options(index, editor) if index is not None else ()
-            shown = _shown_steps(row)
-            note = ""
-            if shown != row.technique_steps:
-                note = (
-                    '<p class="step-note">Line breaks added for this sitting. '
-                    "Accept writes this correction to the index. "
-                    "Yes also writes it to the corpus.</p>\n"
-                )
             field = (
-                _curate_grid(row, editor, options)
-                + note
+                _curate_grid(row, editor, options, store=app.store)
+                + step_note(_shown_steps(row), row.technique_steps)
                 + _siblings(siblings, href_for)
-            )
-            yes = (
-                '<button type="submit" name="action" value="save_and_accept_yes">'
-                "Yes</button>\n"
             )
             title = batch_title(len(rows), row.named_move or "Technique")
     finally:
@@ -1146,7 +1175,6 @@ def _accept_form(app, fields, rows) -> str:
         f"{hidden}\n"
         '<button type="submit" name="action" value="save">Save</button>\n'
         '<button type="submit" name="action" value="save_and_accept">Save and Accept</button>\n'
-        f"{yes}"
         "</form>\n"
     )
 
@@ -1163,10 +1191,11 @@ def _editor_fields(fields) -> dict[str, list[str]]:
     return kept
 
 
-def _curate_grid(row, fields, options) -> str:
-    from coach_app.ui_accept import _technique_grid
+def _curate_grid(row, fields, options, *, store=None) -> str:
+    from coach_app.ui_accept import _hop_catalog_options, _technique_grid
 
-    return _technique_grid(row, fields, options)
+    del options
+    return _technique_grid(row, fields, catalog=_hop_catalog_options(store))
 
 
 def _placement(store, fields, row, *, heading: str = "") -> str:
@@ -1937,7 +1966,16 @@ def _queue_back(fields, row=None, **extra) -> str:
     return href
 
 
-def _focus_row(fields, row, *, settled: bool) -> str:
+def _focus_row(
+    fields,
+    row,
+    *,
+    settled: bool,
+    corpus: str | None = None,
+    then: str | None = None,
+    rows=(),
+) -> str:
+    picks = [pick_token(item) for item in rows] if rows else None
     return _query(
         _filter_source(fields),
         video_file=row.video_file,
@@ -1952,6 +1990,9 @@ def _focus_row(fields, row, *, settled: bool) -> str:
         system_id=None,
         authored=None,
         warn=None,
+        pick=picks,
+        corpus=corpus,
+        then=then,
     )
 
 

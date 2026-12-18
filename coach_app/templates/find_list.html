@@ -1,4 +1,10 @@
 <div id="find-list" x-data="{ q: '' }">
+{% for name, value in edit_hiddens %}
+<input form="queue-edit" type="hidden" name="{{ name }}" value="{{ value }}">
+{% endfor %}
+{% for name, value in filter_hiddens %}
+<input type="hidden" name="{{ name }}" value="{{ value }}">
+{% endfor %}
 <div class="hop-slot">
 {% if hop_chips %}
 <div class="hop-chips">
@@ -9,12 +15,13 @@
 {% endif %}
 <details id="advanced-search" class="hop-drawer"{% if hop_open %} open{% endif %}>
 <summary>Advanced Search</summary>
+{% if hop_open %}<input type="hidden" name="advanced" value="1">{% endif %}
 {{ hop_browse|safe }}
 </details>
 </div>
 <div class="queue-tools">
 {% for tool in kind_tools %}
-<a href="{{ tool.href }}"{% if tool.current %} class="active" aria-current="true"{% endif %}>{{ tool.label }}</a>
+<a href="{{ tool.href }}" class="kind-{{ tool.kind }}{% if tool.current %} active{% endif %}"{% if tool.current %} aria-current="true"{% endif %}>{{ tool.label }}</a>
 {% endfor %}
 <label class="muted"><input type="checkbox" name="unreviewed" value="1"{% if unreviewed %} checked{% endif %}> Unreviewed</label>
 <label class="shown-filter">Filter shown rows

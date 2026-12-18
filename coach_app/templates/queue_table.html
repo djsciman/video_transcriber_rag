@@ -5,7 +5,7 @@
 {% if empty_message %}
 <p class="empty">{{ empty_message }}</p>
 {% endif %}
-<p class="helper">Select rows, then Edit. Click selects one. Ctrl+click adds or removes. Shift+click selects the range between two rows. Drag a column header to reorder.{% if extra_help %} {{ extra_help }}{% endif %}</p>
+<p class="helper">Select rows, then Edit. Double-click a row to open it. Click selects one. Ctrl+click adds or removes. Shift+click selects the range between two rows. Drag a column header to reorder.{% if extra_help %} {{ extra_help }}{% endif %}</p>
 <table class="queue-table">
 <thead>
 <tr>
@@ -19,7 +19,7 @@
 </thead>
 <tbody class="queue">
 {% for row in rows %}
-<tr class="queue-row" data-pick="{{ row.pick }}"{% if row.status %} data-status="{{ row.status }}"{% endif %}>
+<tr class="queue-row" data-pick="{{ row.pick }}"{% if row.kind %} data-kind="{{ row.kind }}"{% endif %}{% if row.status %} data-status="{{ row.status }}"{% endif %}>
 <td data-field="_select">
 <input form="queue-edit" class="queue-check" type="checkbox" name="pick" value="{{ row.pick }}">
 </td>

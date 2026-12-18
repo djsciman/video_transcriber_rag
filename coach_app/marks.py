@@ -106,14 +106,14 @@ def value_html(column: str, value: str) -> str:
 def menu_html(
     name: str,
     label: str,
-    options: tuple[str, ...] | list[str],
+    options: tuple[str, ...] | list[str] | tuple[tuple[str, str], ...],
     selected: str,
     *,
     element_id: str = "",
 ) -> str:
     """Single-select dropdown whose closed face and open list share one mark."""
     current = selected if isinstance(selected, str) else ""
-    values = _aligned(list(options), current)
+    values, chosen = _menu_options(list(options), current)
     select_id = element_id or f"attr-{name}"
     option_tags = ['<option value=""></option>']
     list_items = [
@@ -123,22 +123,22 @@ def menu_html(
     ]
     seen = {""}
     face = ""
-    for value in values:
+    for value, text in values:
         if value in seen:
             continue
         seen.add(value)
-        mark = " selected" if value == current else ""
-        if value == current:
-            face = value_html(name, value)
+        mark = " selected" if value == chosen else ""
+        if value == chosen:
+            face = value_html(name, text)
         option_tags.append(
             f'<option value="{escape(value, quote=True)}"{mark}>'
-            f"{escape(value)}</option>"
+            f"{escape(text)}</option>"
         )
         list_items.append(
             '<li role="presentation">'
             f'<button type="button" role="option" data-mark-option '
             f'data-value="{escape(value, quote=True)}">'
-            f"{value_html(name, value)}</button></li>"
+            f"{value_html(name, text)}</button></li>"
         )
     return (
         f'<label for="{escape(select_id, quote=True)}">{escape(label)}</label>\n'
@@ -483,20 +483,47 @@ def _norm(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(value or "").rstrip("*").casefold()).strip()
 
 
-def _aligned(options: list[str], selected: str) -> list[str]:
+def _menu_options(
+    options: list, selected: str
+) -> tuple[list[tuple[str, str]], str]:
+    """Catalog pairs keep their stored value. Plain strings keep the row spelling."""
+    current = selected if isinstance(selected, str) else ""
+    folded = current.casefold()
+    folded_key = current.rstrip("*").casefold()
     found = False
-    aligned = []
+    chosen = ""
+    aligned: list[tuple[str, str]] = []
+    seen: set[str] = set()
     for option in options:
-        if not option:
+        if isinstance(option, tuple):
+            value, text = str(option[0]), str(option[1])
+            plain = False
+        else:
+            value = text = str(option)
+            plain = True
+        if not value or value in seen:
             continue
-        if selected and option.casefold() == selected.casefold():
-            aligned.append(selected)
+        if plain:
+            matches = bool(current) and value.casefold() == folded
+        else:
+            matches = bool(current) and (
+                value.casefold() in {folded, folded_key}
+                or text.casefold() in {folded, folded_key}
+            )
+        if matches and not found:
+            if plain:
+                value = text = current
+            aligned.append((value, text))
+            seen.add(value)
+            chosen = value
             found = True
-        elif option not in aligned:
-            aligned.append(option)
-    if selected and not found:
-        aligned.append(selected)
-    return aligned
+            continue
+        seen.add(value)
+        aligned.append((value, text))
+    if current and not found:
+        aligned.append((current, current))
+        chosen = current
+    return aligned, chosen
 
 
 def _instructor_row(name: str, mark: str) -> str:

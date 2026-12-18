@@ -1480,10 +1480,17 @@ def complete_sentence_find_vendor(
 
 
 def production_sentence_find_chat(sentence: str) -> dict:
+    from coach_app.settings import api_key
+
     for vendor in SENTENCE_FIND_VENDORS:
-        key = os.environ.get(vendor["key_env"], "")
-        if not isinstance(key, str) or not key.strip():
+        name = vendor["key_env"]
+        key = api_key(name)
+        if not key:
             continue
+        previous = os.environ.get(name)
+        injected = not (isinstance(previous, str) and previous.strip())
+        if injected:
+            os.environ[name] = key
         try:
             text = complete_sentence_find_vendor(
                 sentence,
@@ -1492,6 +1499,12 @@ def production_sentence_find_chat(sentence: str) -> dict:
             )
         except Exception:
             continue
+        finally:
+            if injected:
+                if previous is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = previous
         payload = _parse_json_object(text)
         if payload is None:
             continue

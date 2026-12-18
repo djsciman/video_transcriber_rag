@@ -14,6 +14,7 @@ from coach_app.extracted_index import ExtractedIndex
 from coach_app.settings import set_extracted_index_path, set_transcript_folder, set_video_root
 from tests.test_accept_technique import (
     _SittingPage,
+    _corpus_form,
     _posted,
     _sitting_form,
 )
@@ -78,9 +79,9 @@ def test_look_for_is_words_sentence_and_find_and_sentence_returns_a_concept(tmp_
     assert look  # the words field is on the page
 
 
-def test_add_concept_sibling_and_concept_sitting_lists_siblings(tmp_path):
-    """Add technique and Add concept create an unreviewed sibling. A concept sitting includes siblings."""
-    location = _seed(tmp_path)
+def test_concept_sitting_lists_siblings_without_add_buttons(tmp_path):
+    """A concept sitting lists siblings and does not offer Add technique or Add concept."""
+    _seed(tmp_path)
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")
         queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
@@ -88,34 +89,8 @@ def test_add_concept_sibling_and_concept_sitting_lists_siblings(tmp_path):
         opened = _get(base + href)
         assert ">Siblings<" in opened
         assert "Butterfly sweep" in opened.split('class="siblings"', 1)[1]
-        assert ">Add technique<" in opened and ">Add concept<" in opened
-        form = next(item for item in _SittingPage(opened).forms if "concept" in item["textareas"])
-        added = _posted(base, form, action="add_concept")
-        assert 'role="dialog"' in added
-        index = ExtractedIndex.open(location, embedder=_stub_embedder)
-        try:
-            concepts = [row for row in index.rows() if row.kind == "concept"]
-            created = [row for row in concepts if row.concept == ""]
-            assert len(created) == 1
-            assert created[0].status == "unreviewed"
-            assert created[0].unique_identifier == ""
-            assert created[0].chapter_title == concepts[0].chapter_title or created[0].chapter_title == "SHOOT & RESHOOT"
-            original = next(row for row in concepts if row.concept == CONCEPT)
-            assert created[0].chapter_start == original.chapter_start
-            assert created[0].video_file == original.video_file
-            technique = _posted(base, form, action="add_technique")
-        finally:
-            index.close()
-        assert 'role="dialog"' in technique
-    index = ExtractedIndex.open(location, embedder=_stub_embedder)
-    try:
-        rows = index.rows()
-    finally:
-        index.close()
-    added_technique = [row for row in rows if row.kind == "technique" and row.named_move == ""]
-    assert len(added_technique) == 1
-    assert added_technique[0].status == "unreviewed"
-    assert added_technique[0].chapter_title == "SHOOT & RESHOOT"
+        assert ">Add technique<" not in opened
+        assert ">Add concept<" not in opened
 
 
 def test_accept_and_new_technique_share_the_field_grid(tmp_path):
@@ -186,6 +161,7 @@ def test_unreviewed_curate_row_accepts_in_place_and_a_concept_is_not_bounced(tmp
         window = accepted.split('class="detail-window', 1)[1].split(">", 1)[0]
         assert "is-settled" in window
         assert "is-open" not in window
+        assert "Update the corpus JSON file for this chapter?" in accepted
         assert "Save placement" in accepted
         assert 'role="dialog"' in accepted
 
@@ -193,11 +169,11 @@ def test_unreviewed_curate_row_accepts_in_place_and_a_concept_is_not_bounced(tmp
         concept_href = edit_url(concept_queue, CONCEPT)
         concept_open = _get(base + concept_href)
         assert ">Siblings<" in concept_open
-        assert 'name="write_back"' in concept_open
+        assert 'name="write_back"' not in concept_open
         concept_form = next(
             item for item in _Placement(concept_open).forms if "concept" in item["textareas"]
         )
-        stayed = _post_form(base, concept_form, action="save_and_accept", write_back="no")
+        stayed = _post_form(base, concept_form, action="save_and_accept")
         assert 'role="dialog"' in stayed
         assert "Save placement" in stayed
         assert CONCEPT in stayed
@@ -246,8 +222,10 @@ def test_multi_value_hop_is_stored_and_a_starred_chip_stays_one_value(tmp_path):
     assert "*" not in row.named_move or row.named_move.endswith("*")
 
 
-def test_yes_writes_steps_to_the_transcript_folder_not_the_video_root(tmp_path, monkeypatch):
-    """Yes writes the step correction to the transcript folder. The video root is not the corpus."""
+def test_update_corpus_writes_steps_to_the_transcript_folder_not_the_video_root(
+    tmp_path, monkeypatch
+):
+    """Update the corpus writes the step correction to the transcript folder. The video root is not the corpus."""
     monkeypatch.chdir(tmp_path / "..")
     corpus = tmp_path / "volume.json"
     payload = {
@@ -284,16 +262,13 @@ def test_yes_writes_steps_to_the_transcript_folder_not_the_video_root(tmp_path, 
         queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
         href = edit_url(queue, "Butterfly sweep")
         opened = _get(base + href)
-        _posted(base, _sitting_form(opened), technique_steps=presented, action="save_and_accept")
+        asked = _posted(
+            base, _sitting_form(opened), technique_steps=presented, action="save_and_accept"
+        )
         held = json.loads(corpus.read_text(encoding="utf-8"))
         assert held["chapters"][0]["techniques"][0]["technique_steps"] == PACKED
-        again = _get(base + href)
-        _posted(
-            base,
-            _sitting_form(again),
-            technique_steps=presented,
-            action="save_and_accept_yes",
-        )
+        assert "Update the corpus JSON file for this chapter?" in asked
+        _posted(base, _corpus_form(asked), action="write_corpus")
     written = json.loads(corpus.read_text(encoding="utf-8"))
     assert written["chapters"][0]["techniques"][0]["technique_steps"] == presented
     assert json.loads(decoy.read_text(encoding="utf-8")) == {}
@@ -308,7 +283,7 @@ def test_find_list_swaps_a_fragment_and_alpine_filters_without_a_cdn(tmp_path):
         assert "/static/htmx.min.js" in home
         assert "/static/alpine.min.js" in home
         assert "cdn.jsdelivr" not in home and "unpkg.com" not in home
-        assert 'hx-target="#find-list"' in home
+        assert 'hx-target="#find-panel"' in home
         assert 'hx-get="/accept"' in home
         assert "x-data" in home
         sitting = home.split("<form", 2)[-1]
@@ -316,11 +291,13 @@ def test_find_list_swaps_a_fragment_and_alpine_filters_without_a_cdn(tmp_path):
         request = Request(base + "/accept?words=reshoot", headers={"HX-Request": "true"})
         with urlopen(request, timeout=5) as response:
             fragment = response.read().decode("utf-8")
+        assert 'id="find-panel"' in fragment
         assert 'id="find-list"' in fragment
+        assert 'class="look"' in fragment
         assert "<h1>" not in fragment
         assert 'class="hop-chips"' not in fragment
         curate = _get(base + "/curate?named_move=kept")
-        assert 'hx-target="#find-list"' in curate
+        assert 'hx-target="#find-panel"' in curate
         list_at = curate.index('id="find-list"')
         chips_at = curate.index('class="hop-chips"')
         drawer_at = curate.index('id="advanced-search"')
