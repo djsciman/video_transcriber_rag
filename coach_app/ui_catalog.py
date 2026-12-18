@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from html import escape
+
+from coach_app.marks import value_html
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -306,10 +308,23 @@ def _kind_tabs(page_path: str, fields, kind: str, *, in_place: bool) -> list[str
     return kinds
 
 
+def _marked(kind: str, text: str) -> str:
+    column = {
+        "ruleset": "ruleset",
+        "occupancy": "start_occupancy",
+        "position": "start_position",
+        "type of move": "move_type",
+        "submission": "end_position",
+    }.get(kind)
+    if column is None:
+        return escape(text)
+    return value_html(column, text)
+
+
 def _kind_listing(store, fields, page_path: str, kind: str, *, return_to: str | None) -> str:
     if kind in _FIXED_KIND_VALUES:
         items = "".join(
-            f"<li>{escape(item)}</li>" for item in _FIXED_KIND_VALUES[kind]
+            f"<li>{_marked(kind, item)}</li>" for item in _FIXED_KIND_VALUES[kind]
         )
         label = "Occupancy" if kind == "occupancy" else "Ruleset"
         return (
@@ -330,7 +345,7 @@ def _kind_listing(store, fields, page_path: str, kind: str, *, return_to: str | 
             settled=None,
         )
         rows.append(
-            f'<a href="{escape(href, quote=True)}">{escape(item.name)}</a>'
+            f'<a href="{escape(href, quote=True)}">{_marked(kind, item.name)}</a>'
         )
     if rows:
         return '<div class="catalog-values">' + " ".join(rows) + "</div>\n"

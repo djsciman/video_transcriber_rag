@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import html
 
+from coach_app.marks import menu_html
+
 # name, ruleset, occupancies, positions, type of move, then main ideas and steps.
 TECHNIQUE_GRID = (
     ("named_move", "Name", True),
@@ -115,22 +117,7 @@ def _catalog_grid(
 
 
 def _choice(name: str, label: str, options: tuple[str, ...], selected: str) -> str:
-    items = ['<option value=""></option>']
-    seen = {""}
-    for value in options:
-        if value in seen:
-            continue
-        seen.add(value)
-        mark = " selected" if value == selected else ""
-        items.append(
-            f'<option value="{html.escape(value, quote=True)}"{mark}>{html.escape(value)}</option>'
-        )
-    return (
-        f"<label>{html.escape(label)}"
-        f'<select name="{html.escape(name, quote=True)}">'
-        + "".join(items)
-        + "</select></label>\n"
-    )
+    return menu_html(name, label, options, selected)
 
 
 def _index_grid(

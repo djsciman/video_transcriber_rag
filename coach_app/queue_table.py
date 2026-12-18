@@ -164,16 +164,9 @@ def sort_records(rows, key: str, *, descending: bool = False):
 
 
 def cell_html(row, key: str) -> str:
-    value = cell_value(row, key)
-    if not value:
-        return ""
-    if key not in CHIP_COLUMNS:
-        return escape(value)
-    slug = "".join(ch if ch.isalnum() else "-" for ch in value.casefold()).strip("-")
-    return (
-        f'<span class="chip chip-{escape(key, quote=True)} chip-{escape(slug, quote=True)}" '
-        f'data-chip="{escape(key, quote=True)}">{escape(value)}</span>'
-    )
+    from coach_app.marks import value_html
+
+    return value_html(key, cell_value(row, key))
 
 
 def row_cells(row, columns) -> list[dict[str, str]]:

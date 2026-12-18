@@ -24,6 +24,7 @@ from coach_app.field_grid import (
     join_hop_values,
     split_hop_values,
 )
+from coach_app.marks import instructor_mark, menu_html, value_html
 from coach_app.queue_table import apply_sort, render_queue_table
 from coach_app.settings import extracted_index_path, transcript_folder, video_root
 
@@ -270,11 +271,13 @@ def _attribute_inputs(row, specs, *, catalog=None) -> str:
                 )
             )
             continue
+        badge = instructor_mark(value) if name == "instructor" and value else ""
         parts.append(
             f'<label for="attr-{html.escape(name, quote=True)}">{html.escape(label)}</label>\n'
+            f'<span class="instructor-field">{badge}'
             f'<input id="attr-{html.escape(name, quote=True)}" '
             f'name="{html.escape(name, quote=True)}" type="text" '
-            f'value="{html.escape(value, quote=True)}">\n'
+            f'value="{html.escape(value, quote=True)}"></span>\n'
         )
     parts.append("</fieldset>\n")
     return "".join(parts)
@@ -285,34 +288,7 @@ def _hop_select(
 ) -> str:
     """One catalog value. A blank option keeps an empty field empty."""
     current = next((item for item in selected if item), "")
-    current_key = current.rstrip("*")
-    items = ['<option value=""></option>']
-    seen = {""}
-    matched = False
-    for value, text in options:
-        if not value or value in seen:
-            continue
-        seen.add(value)
-        mark = ""
-        if not matched and value in {current, current_key}:
-            mark = " selected"
-            matched = True
-        items.append(
-            f'<option value="{html.escape(value, quote=True)}"{mark}>'
-            f"{html.escape(text)}</option>"
-        )
-    if current and not matched:
-        items.append(
-            f'<option value="{html.escape(current, quote=True)}" selected>'
-            f"{html.escape(current)}</option>"
-        )
-    return (
-        f'<label for="attr-{html.escape(name, quote=True)}">{html.escape(label)}</label>\n'
-        f'<select id="attr-{html.escape(name, quote=True)}" '
-        f'name="{html.escape(name, quote=True)}">\n'
-        + "\n".join(items)
-        + "\n</select>\n"
-    )
+    return menu_html(name, label, options, current, element_id=f"attr-{name}")
 
 
 def _hop_catalog_options(store) -> dict[str, tuple[tuple[str, str], ...]]:
@@ -945,6 +921,7 @@ def _hop_chip_views(fields, words: str, find: str, kind: str) -> list[dict[str, 
             chips.append(
                 {
                     "label": f"{label}: {value}",
+                    "html": f"{html.escape(label)}: {value_html(name, value)}",
                     "href": "/accept?" + urlencode(pairs) if pairs else "/accept",
                 }
             )
@@ -993,6 +970,9 @@ def hop_browse_markup(
         ]
     remaining_total = len(remaining)
     remaining = remaining[:20] if long else remaining[:40]
+    remaining = [
+        {"value": value, "html": value_html(open_name, value)} for value in remaining
+    ]
     field_views = [
         {
             "name": name,

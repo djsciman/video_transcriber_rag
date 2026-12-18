@@ -13,6 +13,7 @@ from flask import render_template, request
 from coach_app.app import Screen, add_screen, render_shell
 from coach_app.extracted_index import ExtractedIndex, HOP_WALK_FILTERS
 from coach_app.field_grid import ADVANCED_SEARCH_HOPS, TECHNIQUE_GRID, render_technique_grid
+from coach_app.marks import value_html
 from coach_app.queue_select import (
     authored_token,
     batch_title,
@@ -994,7 +995,7 @@ def _chips(fields) -> str:
             )
             chips.append(
                 f'<a class="chip-x" href="{escape(href, quote=True)}">'
-                f"{escape(label)}: {escape(value)} ×</a>"
+                f"{escape(label)}: {value_html(key, value)} ×</a>"
             )
     if not chips:
         return ""
