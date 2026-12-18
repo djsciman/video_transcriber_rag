@@ -93,8 +93,20 @@ def test_curate_job_is_the_technique_queue(tmp_path):
             status = 200
         accept = _get(base + "/accept")
         curate_hops = _hop_nav(markup)
-        opened_search = _get(
+        hopped_only = _get(
             base + "/curate?" + urlencode({"hop": "named_move", "show": "all"})
+        )
+        opened_search = _get(
+            base
+            + "/curate?"
+            + urlencode(
+                {
+                    "advanced": "1",
+                    "hop": "named_move",
+                    "show": "all",
+                    "ruleset": "no-gi",
+                }
+            )
         )
         show_links = {
             label: href
@@ -115,9 +127,12 @@ def test_curate_job_is_the_technique_queue(tmp_path):
     assert 'class="hop-acc"' in markup
     assert 'id="advanced-search"' in markup
     assert 'class="hop-drawer" open' not in markup
+    assert 'class="hop-drawer" open' not in hopped_only
     assert 'class="hop-drawer" open' in opened_search
-    assert "hop=" not in show_links["Techniques"]
-    assert 'class="hop-drawer" open' not in techniques
+    assert "advanced=1" in show_links["Techniques"]
+    assert "ruleset=no-gi" in show_links["Techniques"]
+    assert 'class="hop-drawer" open' in techniques
+    assert "no-gi" in techniques
     look_at = markup.index('class="look"')
     drawer_at = markup.index('id="advanced-search"')
     filters_at = markup.index('class="filter-bar"')

@@ -1,0 +1,15 @@
+<div id="find-panel">
+<div class="command">
+<div class="look">
+<label class="visually-hidden" for="words">Look for</label>
+<input id="words" name="words" type="search" placeholder="{{ placeholder }}" value="{{ words }}">
+<div class="modes" role="group" aria-label="Look for">
+<button type="submit" name="find" value="words"{% if find != 'sentence' %} class="active" aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>Words</button>
+<button type="submit" name="find" value="sentence"{% if find == 'sentence' %} class="active" aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>Sentence</button>
+</div>
+<button class="find" type="submit" name="find" value="{{ find or 'words' }}">Find</button>
+</div>
+</div>
+{% if kind and kind != 'both' %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+{{ find_list|safe }}
+</div>

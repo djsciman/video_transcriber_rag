@@ -14,6 +14,8 @@
   --hover: #2c3038;
   --radius: 5px;
   --control: 28px;
+  --kind-technique: #60a5fa;
+  --kind-concept: #f59e0b;
   --sans: "IBM Plex Sans", "Segoe UI", sans-serif;
   --serif: "IBM Plex Sans", "Segoe UI", sans-serif;
 }
@@ -341,6 +343,51 @@ ul.queue.rows,
   background: var(--inner-bg);
   color: var(--inner-ink);
 }
+.queue-table tr[data-kind="technique"] td:first-child,
+.queue-grid .vg-tr[data-kind="technique"] .vg-td:first-child {
+  border-left: 4px solid var(--kind-technique);
+}
+.queue-table tr[data-kind="concept"] td:first-child,
+.queue-grid .vg-tr[data-kind="concept"] .vg-td:first-child {
+  border-left: 4px solid var(--kind-concept);
+}
+.queue-grid .vg-btn,
+.queue-grid .vg-export-btn,
+.hit-grid .vg-btn,
+.hit-grid .vg-export-btn {
+  color: var(--ink);
+  background: var(--surface);
+  background-image: none;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  box-shadow: none;
+  font: inherit;
+  font-weight: 400;
+  min-height: 28px;
+}
+.queue-grid summary.vg-btn,
+.hit-grid summary.vg-btn {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.queue-grid .vg-btn:hover,
+.queue-grid .vg-export-btn:hover,
+.hit-grid .vg-btn:hover,
+.hit-grid .vg-export-btn:hover {
+  color: var(--ink);
+  background: var(--hover);
+  border-color: var(--line);
+  box-shadow: none;
+}
+.queue-grid .vg-export select,
+.hit-grid .vg-export select {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  min-height: 28px;
+}
 .queue-grid .queue-pick {
   min-height: 0;
 }
@@ -490,12 +537,12 @@ textarea {
   min-height: 6rem;
 }
 .detail-window.wide {
-  width: 50vw;
+  width: 80vw;
   max-width: 100%;
 }
 .detail-window.wide form.sitting {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: 0.75rem 1.25rem;
   align-items: start;
 }
@@ -504,12 +551,17 @@ textarea {
 }
 .detail-window.wide .sitting-player-pane {
   grid-column: 2;
-  grid-row: 1 / span 24;
+  grid-row: 1 / -1;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  z-index: 1;
 }
 .sitting-player {
   width: 100%;
-  max-height: 70vh;
+  max-height: calc(100vh - 2.5rem);
   background: #000;
+  object-fit: contain;
 }
 .attributes {
   display: grid;
@@ -521,6 +573,7 @@ textarea {
   margin: 0.4rem 0;
 }
 .attributes legend { padding: 0 0.3rem; }
+.attributes select { width: 100%; }
 .queue-tools a {
   text-decoration: none;
   color: var(--ink);
@@ -532,10 +585,24 @@ textarea {
   display: inline-flex;
   align-items: center;
 }
+.queue-tools a.kind-technique,
+.seg a.kind-technique {
+  border-left: 4px solid var(--kind-technique);
+}
+.queue-tools a.kind-concept,
+.seg a.kind-concept {
+  border-left: 4px solid var(--kind-concept);
+}
 .queue-tools a.active {
   border-color: var(--accent);
   background: var(--inner-bg);
   color: var(--inner-ink);
+}
+.queue-tools a.kind-technique.active {
+  border-left-color: var(--kind-technique);
+}
+.queue-tools a.kind-concept.active {
+  border-left-color: var(--kind-concept);
 }
 .detail-window.is-open {
   animation-name: detail-in;
@@ -673,6 +740,12 @@ nav a[aria-current="page"] { border-color: var(--accent); }
 .seg a.active {
   background: var(--inner-bg);
   color: var(--inner-ink);
+}
+.seg a.kind-technique {
+  border-left: 4px solid var(--kind-technique);
+}
+.seg a.kind-concept {
+  border-left: 4px solid var(--kind-concept);
 }
 .row-list { display: flex; flex-direction: column; gap: 0.35rem; }
 a.row {

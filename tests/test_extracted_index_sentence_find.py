@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import pytest
@@ -239,7 +240,8 @@ def test_chat_failure_leaves_hop_walk_and_keyword_search_and_returns_no_rows():
     ]
 
 
-def test_production_chat_skips_missing_keys_and_does_not_hang(monkeypatch):
+def test_production_chat_skips_missing_keys_and_does_not_hang(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_APP_SETTINGS_PATH", str(tmp_path / "settings.json"))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("XAI_API_KEY", raising=False)
@@ -256,6 +258,45 @@ def test_production_chat_skips_missing_keys_and_does_not_hang(monkeypatch):
     assert [row.chapter_title for row in index.keyword_search("reshoot")] == [
         "SHOOT & RESHOOT"
     ]
+
+
+def test_production_chat_reads_a_key_from_secrets_json(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_APP_SETTINGS_PATH", str(tmp_path / "settings.json"))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    (tmp_path / "secrets.json").write_text(
+        json.dumps(
+            {
+                "ANTHROPIC_API_KEY": "from-file",
+                "OPENAI_API_KEY": "",
+                "XAI_API_KEY": "",
+            }
+        ),
+        encoding="utf-8",
+    )
+    seen: list[str] = []
+
+    def fake_complete(prompt, *, provider, model, **_kwargs):
+        del model
+        seen.append(provider)
+        assert os.environ["ANTHROPIC_API_KEY"] == "from-file"
+        return json.dumps(
+            {
+                "keywords": ["reshoot"],
+                "find_string": FIND_STRING,
+            }
+        )
+
+    monkeypatch.setattr(
+        "coach_app.extracted_index.complete_sentence_find_vendor", fake_complete
+    )
+    index = ExtractedIndex(embedder=_band_embedder())
+    index.ingest_chapter(_volume(), _reshoot_chapter())
+    hits = index.sentence_find(TYPED_SENTENCE)
+    assert seen == ["anthropic"]
+    assert hits
+    assert "ANTHROPIC_API_KEY" not in os.environ
 
 
 def test_production_chat_tries_anthropic_then_openai_then_xai(monkeypatch):

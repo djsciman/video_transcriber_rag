@@ -308,7 +308,7 @@ def test_find_list_swaps_a_fragment_and_alpine_filters_without_a_cdn(tmp_path):
         assert "/static/htmx.min.js" in home
         assert "/static/alpine.min.js" in home
         assert "cdn.jsdelivr" not in home and "unpkg.com" not in home
-        assert 'hx-target="#find-list"' in home
+        assert 'hx-target="#find-panel"' in home
         assert 'hx-get="/accept"' in home
         assert "x-data" in home
         sitting = home.split("<form", 2)[-1]
@@ -316,11 +316,13 @@ def test_find_list_swaps_a_fragment_and_alpine_filters_without_a_cdn(tmp_path):
         request = Request(base + "/accept?words=reshoot", headers={"HX-Request": "true"})
         with urlopen(request, timeout=5) as response:
             fragment = response.read().decode("utf-8")
+        assert 'id="find-panel"' in fragment
         assert 'id="find-list"' in fragment
+        assert 'class="look"' in fragment
         assert "<h1>" not in fragment
         assert 'class="hop-chips"' not in fragment
         curate = _get(base + "/curate?named_move=kept")
-        assert 'hx-target="#find-list"' in curate
+        assert 'hx-target="#find-panel"' in curate
         list_at = curate.index('id="find-list"')
         chips_at = curate.index('class="hop-chips"')
         drawer_at = curate.index('id="advanced-search"')

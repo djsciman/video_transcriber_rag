@@ -11,6 +11,7 @@ EXTRACTED_INDEX_KEY = "extracted_index"
 VIDEO_ROOT_KEY = "video_root"
 TRANSCRIPT_FOLDER_KEY = "transcript_folder"
 QUEUE_COLUMNS_KEY = "queue_columns"
+API_KEY_NAMES = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY")
 
 
 def settings_path() -> Path:
@@ -18,6 +19,33 @@ def settings_path() -> Path:
     if isinstance(env, str) and env.strip():
         return Path(env)
     return Path.home() / ".coach_app" / "settings.json"
+
+
+def secrets_path() -> Path:
+    """API keys live beside settings.json, not inside it and not in the repo."""
+    return settings_path().parent / "secrets.json"
+
+
+def api_key(name: str) -> str:
+    """Environment wins. Otherwise read the same name from secrets.json."""
+    env = os.environ.get(name, "")
+    if isinstance(env, str) and env.strip():
+        return env.strip()
+    raw = _load_secrets().get(name)
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return ""
+
+
+def _load_secrets() -> dict:
+    path = secrets_path()
+    if not path.is_file():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def extracted_index_path() -> Path | None:

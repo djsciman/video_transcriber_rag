@@ -86,7 +86,11 @@ def render_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
 
     partial = request.headers.get("HX-Request", "").lower() == "true"
     body = accept_body(
-        fields, embedder=app.embedder, chat=app.chat, partial=partial
+        fields,
+        embedder=app.embedder,
+        chat=app.chat,
+        store=app.store,
+        partial=partial,
     )
     if partial:
         return body
@@ -96,7 +100,9 @@ def render_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
 def post_accept(app: CoachApp, fields: dict[str, list[str]]) -> str:
     from coach_app.ui_accept import post_accept as write_accept
 
-    return write_accept(fields, embedder=app.embedder, chat=app.chat)
+    return write_accept(
+        fields, embedder=app.embedder, chat=app.chat, store=app.store
+    )
 
 
 def save_settings(store: CuratedStore, fields: dict[str, list[str]]) -> str:

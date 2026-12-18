@@ -227,8 +227,12 @@ def test_queue_table_uses_chips_vanillagrid_and_exports_csv(tmp_path):
             assert "selectable: true" in markup
             assert "columnsMenu" in markup
             assert "event.shiftKey" in markup
+            assert 'addEventListener("dblclick"' in markup
+            assert "kind-technique" in markup
+            assert "kind-concept" in markup
             assert 'class="queue-check"' in markup
             assert "closest(\".queue-row\")" in markup or "closest('.queue-row')" in markup
+        assert 'data-kind="' in accept
         script = _get(base + "/static/vanillagrid.js")
         assert "VanillaGrid" in script
         css = _get(base + "/static/vanillagrid.css")
