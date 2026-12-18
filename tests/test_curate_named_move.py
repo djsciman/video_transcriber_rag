@@ -372,6 +372,7 @@ def test_unreviewed_row_accepts_then_places_without_a_second_slide(tmp_path):
         window = accepted.split('class="detail-window', 1)[1].split(">", 1)[0]
         assert "is-settled" in window
         assert "is-open" not in window
+        assert "Update the corpus JSON file for this chapter?" in accepted
         assert TRIANGLE in accepted
         assert "31%" in accepted
         place = _placement_form(accepted)

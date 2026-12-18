@@ -133,30 +133,22 @@ def post_accept(
         row = rows[0] if rows else None
         if index is None or row is None or action == "back":
             return _leave_queue(queue_back, row=row)
-        if action == "add_technique":
-            created = index.add_unreviewed_technique(row)
-            return _sitting_path(words, (created,), fields, find=find)
-        if action == "add_concept":
-            created = index.add_unreviewed_concept(row)
-            return _sitting_path(words, (created,), fields, find=find)
         if action == "save":
             for item in rows:
                 index.save(item, _edits(item, fields, baseline=rows[0]))
-            return_fields = fields if any(item.kind == "technique" for item in rows) else None
-            return _sitting_path(words, rows, return_fields, find=find)
-        if action in {"save_and_accept", "save_and_accept_yes"}:
+            return _ask_corpus(words, rows, fields, find=find, then="stay")
+        if action == "save_and_accept":
             for item in rows:
-                if item.kind == "concept":
-                    write_corpus = _text(fields, "write_back") == "yes"
-                else:
-                    write_corpus = action == "save_and_accept_yes"
-                index.save_and_accept(
-                    item,
-                    _edits(item, fields, baseline=rows[0]),
-                    write_back_corpus=write_corpus,
-                    corpus_root=_corpus_root() if write_corpus else None,
-                )
-            return _leave_queue(queue_back, row=row, hint=True)
+                index.save_and_accept(item, _edits(item, fields, baseline=rows[0]))
+            return _ask_corpus(words, rows, fields, find=find, then="leave")
+        if action in {"write_corpus", "skip_corpus"}:
+            if action == "write_corpus":
+                root = _corpus_root()
+                for item in rows:
+                    index.save(item, {}, write_back_corpus=True, corpus_root=root)
+            if _text(fields, "then") == "leave":
+                return _leave_queue(queue_back, row=row, hint=True)
+            return _sitting_path(words, rows, fields, find=find)
         return _leave_queue(queue_back, row=row)
     finally:
         if index is not None:
@@ -197,24 +189,11 @@ def _window(
     player = _player_pane(playback) if show_player else ""
     if row.kind == "concept":
         body = _concept_field(row) + _siblings(siblings, href_for)
-        yes = ""
     else:
-        shown = _shown_steps(row)
-        note = ""
-        if shown != row.technique_steps:
-            note = (
-                '<p class="step-note">Line breaks added for this sitting. '
-                "Accept writes this correction to the index. "
-                "Yes also writes it to the corpus.</p>\n"
-            )
         body = (
             f"{_technique_grid(row, fields, catalog=catalog)}"
-            f"{note}"
+            f"{step_note(_shown_steps(row), row.technique_steps)}"
             f"{_siblings(siblings, href_for)}\n"
-        )
-        yes = (
-            '<button type="submit" name="action" value="save_and_accept_yes" data-leave>'
-            "Yes</button>\n"
         )
     form = (
         f'<form class="sitting" method="post" action="/accept" data-return="'
@@ -226,13 +205,14 @@ def _window(
         f"{body}"
         f"{hidden}"
         '<button type="submit" name="action" value="save">Save</button>\n'
-        '<button type="submit" name="action" value="save_and_accept" data-leave>'
+        '<button type="submit" name="action" value="save_and_accept">'
         "Save and Accept</button>\n"
-        f"{yes}"
         "</div>\n"
         f"{player}"
         "</form>\n"
     )
+    if _text(fields, "corpus") == "ask":
+        form += corpus_prompt("/accept", hidden, _text(fields, "then") or "stay")
     state = "is-open wide" if 'class="sitting-player"' in player else "is-open"
     return render_template("catalog_window.html", state=state, body=form)
 
@@ -340,8 +320,6 @@ def _siblings(siblings, href_for) -> str:
     return (
         "<h3>Siblings</h3>\n"
         f'<ul class="siblings">\n{body}\n</ul>\n'
-        '<button type="submit" name="action" value="add_technique">Add technique</button>\n'
-        '<button type="submit" name="action" value="add_concept">Add concept</button>'
     )
 
 
@@ -507,11 +485,6 @@ def _concept_field(row) -> str:
         )
         + '<label for="concept">Concept</label>\n'
         + f'<textarea id="concept" name="concept">{html.escape(concept)}</textarea>\n'
-        + "<fieldset>\n"
-        + "<legend>Write back</legend>\n"
-        + '<label><input type="radio" name="write_back" value="no" checked> No</label>\n'
-        + '<label><input type="radio" name="write_back" value="yes"> Yes</label>\n'
-        + "</fieldset>\n"
     )
 
 
@@ -652,7 +625,11 @@ def _safe_queue_return(value: str, fields: dict[str, list[str]]) -> str:
     return _queue_path(fields)
 
 
-def _sitting_path(words: str, rows, fields=None, *, find: str = "") -> str:
+def _ask_corpus(words: str, rows, fields, *, find: str, then: str) -> str:
+    return _sitting_path(words, rows, fields, find=find, corpus="ask", then=then)
+
+
+def _sitting_path(words: str, rows, fields=None, *, find: str = "", corpus: str = "", then: str = "") -> str:
     if not isinstance(rows, (list, tuple)):
         rows = (rows,)
     source = fields or {}
@@ -665,7 +642,7 @@ def _sitting_path(words: str, rows, fields=None, *, find: str = "") -> str:
     pairs = [
         (key, value)
         for key, value in parse_qsl(urlparse(queue).query, keep_blank_values=True)
-        if key not in {"pick", "return_to", "hint", "hop", "hop_q"}
+        if key not in {"pick", "return_to", "hint", "hop", "hop_q", "corpus", "then"}
     ]
     pairs.append(("return_to", queue.split("#", 1)[0]))
     for item in rows:
@@ -674,7 +651,39 @@ def _sitting_path(words: str, rows, fields=None, *, find: str = "") -> str:
         pairs.append(("hop", _open_hop(source)))
     if _text(source, "hop_q"):
         pairs.append(("hop_q", _text(source, "hop_q")))
+    if corpus:
+        pairs.append(("corpus", corpus))
+    if then:
+        pairs.append(("then", then))
     return "/accept?" + urlencode(pairs)
+
+
+def step_note(shown: str, stored: str) -> str:
+    """Line breaks shown in the sitting are not in the index until Save."""
+    if shown == stored:
+        return ""
+    return (
+        '<p class="step-note">Line breaks added for this sitting. '
+        "Save writes this correction to the index. "
+        "It is written to the corpus file only if you update the corpus.</p>\n"
+    )
+
+
+def corpus_prompt(action: str, hidden: str, then: str) -> str:
+    """Ask whether the saved index row should also replace the corpus slot."""
+    safe_action = html.escape(action, quote=True)
+    safe_then = html.escape(then or "stay", quote=True)
+    return (
+        '<dialog class="corpus-prompt" open>\n'
+        "<p>Update the corpus JSON file for this chapter?</p>\n"
+        f'<form method="post" action="{safe_action}">\n'
+        f"{hidden}"
+        f'<input type="hidden" name="then" value="{safe_then}">\n'
+        '<button type="submit" name="action" value="write_corpus">Update the corpus</button>\n'
+        '<button type="submit" name="action" value="skip_corpus">Leave the corpus</button>\n'
+        "</form>\n"
+        "</dialog>\n"
+    )
 
 
 def _pick_hiddens(rows) -> str:

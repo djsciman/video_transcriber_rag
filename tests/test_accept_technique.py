@@ -301,6 +301,15 @@ def _sitting_form(markup: str) -> dict[str, object]:
     return next(form for form in page.forms if "technique_steps" in form["textareas"])
 
 
+def _corpus_form(markup: str) -> dict[str, object]:
+    page = _SittingPage(markup)
+    return next(
+        form
+        for form in page.forms
+        if any(button["value"] == "write_corpus" for button in form["buttons"])
+    )
+
+
 def _posted(base: str, form: dict[str, object], **overrides: str) -> str:
     fields = dict(form["inputs"])
     fields.update(form["textareas"])
@@ -324,6 +333,9 @@ def test_back_drops_edits_and_save_and_accept_mints_one_identifier(tmp_path):
         assert labels[0] == "Back"
         assert "Save" in labels
         assert "Save and Accept" in labels
+        assert "Add technique" not in labels
+        assert "Add concept" not in labels
+        assert "Yes" not in labels
         for button in form["buttons"]:
             if button["label"] in {"Save", "Save and Accept"}:
                 assert button["tabindex"] != "-1"
@@ -354,18 +366,23 @@ def test_back_drops_edits_and_save_and_accept_mints_one_identifier(tmp_path):
             technique_steps=CORRECTED_STEPS,
             action="save",
         )
-        assert 'role="dialog"' in saved
+        assert "Update the corpus JSON file for this chapter?" in saved
         assert _Fields(saved).textareas["technique_steps"] == CORRECTED_STEPS
         held = _technique(location)
         assert held.technique_steps == CORRECTED_STEPS
         assert held.status == "unreviewed"
         assert held.unique_identifier == ""
-        accepted = _posted(
+        stayed = _posted(base, _corpus_form(saved), action="skip_corpus")
+        assert "Update the corpus JSON file for this chapter?" not in stayed
+        assert _Fields(stayed).textareas["technique_steps"] == CORRECTED_STEPS
+        asked = _posted(
             base,
-            _sitting_form(saved),
+            _sitting_form(stayed),
             technique_steps=CORRECTED_STEPS,
             action="save_and_accept",
         )
+        assert "Update the corpus JSON file for this chapter?" in asked
+        accepted = _posted(base, _corpus_form(asked), action="skip_corpus")
         assert 'role="dialog"' not in accepted
         hint = re.search(r'<p class="next-step">(.*?)</p>', accepted, re.S)
         assert hint is not None
@@ -490,7 +507,9 @@ def _sibling_labels(markup: str) -> list[str]:
     return parser.labels
 
 
-def test_add_technique_sibling_and_accept_stores_presented_steps(tmp_path, monkeypatch):
+def test_save_and_accept_stores_presented_steps_until_the_corpus_is_updated(
+    tmp_path, monkeypatch
+):
     location = _packed_index(tmp_path, monkeypatch)
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")
@@ -499,39 +518,19 @@ def test_add_technique_sibling_and_accept_stores_presented_steps(tmp_path, monke
         opened = _get(base + href)
         form = _sitting_form(opened)
         assert form["textareas"]["technique_steps"] == PRESENTED_STEPS
+        assert ">Add technique<" not in opened
+        assert ">Add concept<" not in opened
         labels = _sibling_labels(opened)
         assert CONCEPT_ABOUT_RESHOOT in labels
         assert "Knee slice" not in labels
         assert "Other sweep" not in labels
-        added_page = _posted(base, form, action="add_technique")
-        assert 'role="dialog"' in added_page
-        assert _Fields(added_page).textareas["technique_steps"] == ""
-
-        index = ExtractedIndex.open(location, embedder=_stub_embedder)
-        try:
-            original = index.keyword_search("reshoot", kind="techniques")[0]
-            siblings = index.siblings(original)
-        finally:
-            index.close()
-        created = [row for row in siblings if row.kind == "technique"]
-        assert len(created) == 1
-        assert created[0].status == "unreviewed"
-        assert created[0].unique_identifier == ""
-        assert created[0].named_move == ""
-        assert created[0].instructional == original.instructional
-        assert created[0].video_file == original.video_file
-        assert created[0].chapter_title == original.chapter_title
-        assert created[0].chapter_start == original.chapter_start
-        assert any(row.kind == "concept" and row.concept == CONCEPT_ABOUT_RESHOOT for row in siblings)
-
-        reopened = _get(base + href)
-        held = _posted(
+        asked = _posted(
             base,
-            _sitting_form(reopened),
+            form,
             technique_steps=PRESENTED_STEPS,
             action="save_and_accept",
         )
-        assert 'role="dialog"' not in held
+        assert "Update the corpus JSON file for this chapter?" in asked
         corpus = json.loads((tmp_path / "volume.json").read_text(encoding="utf-8"))
         assert corpus["chapters"][0]["techniques"][0]["technique_steps"] == PACKED_STEPS
         index = ExtractedIndex.open(location, embedder=_stub_embedder)
@@ -539,13 +538,7 @@ def test_add_technique_sibling_and_accept_stores_presented_steps(tmp_path, monke
             stored = index.keyword_search("reshoot", kind="techniques")[0]
             assert stored.technique_steps == PRESENTED_STEPS
             assert stored.status == "reviewed"
-            yes_page = _get(base + edit_url(held, "Butterfly sweep"))
-            _posted(
-                base,
-                _sitting_form(yes_page),
-                technique_steps=PRESENTED_STEPS,
-                action="save_and_accept_yes",
-            )
+            _posted(base, _corpus_form(asked), action="write_corpus")
             stored = index.keyword_search("reshoot", kind="techniques")[0]
         finally:
             index.close()
@@ -862,21 +855,23 @@ def test_playback_falls_back_to_chapter_start_when_showings_are_empty(
         assert _get(base + src) == "no-showing-bytes"
 
 
-def test_tab_reaches_the_open_hop_field_add_technique_and_playback(tmp_path, monkeypatch):
+def test_tab_reaches_the_open_hop_field_save_and_playback(tmp_path, monkeypatch):
     _packed_index(tmp_path, monkeypatch)
     with CoachApp(tmp_path, embedder=_stub_embedder) as app:
         base = app.url.rstrip("/")
         opened = _open_reshoot(base)
     dialog = opened.split('role="dialog"', 1)[1]
+    assert ">Add technique<" not in dialog
+    assert ">Add concept<" not in dialog
     name_at = dialog.index('id="attr-instructional"')
-    add_at = dialog.index(">Add technique<")
+    save_at = dialog.index(">Save<")
     play_at = dialog.index(">Playback<")
-    assert name_at < add_at < play_at
+    assert name_at < save_at < play_at
     name_tag = dialog[dialog.rfind("<", 0, name_at) : dialog.index(">", name_at)]
-    add_tag = dialog[dialog.rfind("<", 0, add_at) : add_at]
+    save_tag = dialog[dialog.rfind("<", 0, save_at) : save_at]
     play_tag = dialog[dialog.rfind("<", 0, play_at) : play_at]
     assert "tabindex" not in name_tag
-    assert "tabindex" not in add_tag
+    assert "tabindex" not in save_tag
     assert "tabindex" not in play_tag
     assert 'name="instructor"' in dialog
     assert 'name="instructional"' in dialog
@@ -913,6 +908,9 @@ def test_edit_applies_the_same_save_to_every_selected_row(tmp_path):
         fields["pick"] = picks
         saved = _post(base + form["action"], fields)
         assert 'id="sitting-title">Edit 2 items</h2>' in saved
+        assert "Update the corpus JSON file for this chapter?" in saved
+        prompt = saved.split('class="corpus-prompt"', 1)[1].split("</dialog>", 1)[0]
+        assert prompt.count('name="pick"') == 2
     index = ExtractedIndex.open(tmp_path / "extracted.sqlite", embedder=_stub_embedder)
     try:
         rows = {row.named_move: row for row in index.rows() if row.kind == "technique"}

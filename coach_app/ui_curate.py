@@ -32,8 +32,10 @@ from coach_app.ui_accept import (
     _player_pane,
     _shown_steps,
     _siblings,
+    corpus_prompt,
     hop_browse_markup,
     opener_id,
+    step_note,
 )
 from coach_app.cleanup import cleanup_volume
 from coach_app.enrichment import suggest_named_moves
@@ -575,6 +577,8 @@ _PLACEMENT = (
     "curated",
     "authored",
     "warn",
+    "corpus",
+    "then",
 )
 _RULESETS = ("gi", "no-gi", "both")
 _OCCUPANCIES = ("top", "bottom", "neutral")
@@ -740,32 +744,36 @@ def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
         row = rows[0] if rows else None
         if index is None or row is None:
             return _query(fields, curated=None, **_cleared_identity())
-        if action == "add_technique":
-            created = index.add_unreviewed_technique(row)
-            return _focus_row(fields, created, settled=False)
-        if action == "add_concept":
-            created = index.add_unreviewed_concept(row)
-            return _focus_row(fields, created, settled=False)
         if action == "save":
+            wrote = False
             for item in rows:
                 if item.status != "reviewed":
                     index.save(item, _edits(item, fields, baseline=rows[0]))
-            return _focus_row(fields, row, settled=True)
-        if action in {"save_and_accept", "save_and_accept_yes"}:
+                    wrote = True
+            if not wrote:
+                return _focus_row(fields, row, settled=True)
+            return _focus_row(
+                fields, row, settled=False, corpus="ask", then="stay", rows=rows
+            )
+        if action == "save_and_accept":
+            wrote = False
             for item in rows:
                 if item.status == "reviewed":
                     continue
-                if item.kind == "concept":
-                    write_corpus = _text(fields, "write_back") == "yes"
-                else:
-                    write_corpus = action == "save_and_accept_yes"
-                index.save_and_accept(
-                    item,
-                    _edits(item, fields, baseline=rows[0]),
-                    write_back_corpus=write_corpus,
-                    corpus_root=_corpus_root() if write_corpus else None,
-                )
-            return _focus_row(fields, row, settled=True)
+                index.save_and_accept(item, _edits(item, fields, baseline=rows[0]))
+                wrote = True
+            if not wrote:
+                return _focus_row(fields, row, settled=True)
+            return _focus_row(
+                fields, row, settled=True, corpus="ask", then="settle", rows=rows
+            )
+        if action in {"write_corpus", "skip_corpus"}:
+            if action == "write_corpus":
+                root = _corpus_root()
+                for item in rows:
+                    index.save(item, {}, write_back_corpus=True, corpus_root=root)
+            settle = _text(fields, "then") == "settle"
+            return _focus_row(fields, row, settled=settle, rows=rows)
         if action == "save_placement":
             written = None
             named_move_id = _text(fields, "named_move_id")
@@ -1105,6 +1113,9 @@ def _window(app, fields, rows) -> str:
             "</form>\n"
         )
     state, body = _with_player(state, body, app, rows)
+    if _text(fields, "corpus") == "ask":
+        hidden = _hiddens(fields, _FILTERS + _IDENTITY)
+        body += corpus_prompt("/curate", hidden + "\n", _text(fields, "then") or "stay")
     return render_template("catalog_window.html", state=state, body=body)
 
 
@@ -1142,27 +1153,14 @@ def _accept_form(app, fields, rows) -> str:
         href_for = lambda item: _row_href(fields, item)
         if row.kind == "concept":
             field = _concept_field(row) + _siblings(siblings, href_for)
-            yes = ""
             title = batch_title(len(rows), row.concept or "Concept")
         else:
             editor = _editor_fields(fields)
             options = _hop_options(index, editor) if index is not None else ()
-            shown = _shown_steps(row)
-            note = ""
-            if shown != row.technique_steps:
-                note = (
-                    '<p class="step-note">Line breaks added for this sitting. '
-                    "Accept writes this correction to the index. "
-                    "Yes also writes it to the corpus.</p>\n"
-                )
             field = (
                 _curate_grid(row, editor, options, store=app.store)
-                + note
+                + step_note(_shown_steps(row), row.technique_steps)
                 + _siblings(siblings, href_for)
-            )
-            yes = (
-                '<button type="submit" name="action" value="save_and_accept_yes">'
-                "Yes</button>\n"
             )
             title = batch_title(len(rows), row.named_move or "Technique")
     finally:
@@ -1177,7 +1175,6 @@ def _accept_form(app, fields, rows) -> str:
         f"{hidden}\n"
         '<button type="submit" name="action" value="save">Save</button>\n'
         '<button type="submit" name="action" value="save_and_accept">Save and Accept</button>\n'
-        f"{yes}"
         "</form>\n"
     )
 
@@ -1969,7 +1966,16 @@ def _queue_back(fields, row=None, **extra) -> str:
     return href
 
 
-def _focus_row(fields, row, *, settled: bool) -> str:
+def _focus_row(
+    fields,
+    row,
+    *,
+    settled: bool,
+    corpus: str | None = None,
+    then: str | None = None,
+    rows=(),
+) -> str:
+    picks = [pick_token(item) for item in rows] if rows else None
     return _query(
         _filter_source(fields),
         video_file=row.video_file,
@@ -1984,6 +1990,9 @@ def _focus_row(fields, row, *, settled: bool) -> str:
         system_id=None,
         authored=None,
         warn=None,
+        pick=picks,
+        corpus=corpus,
+        then=then,
     )
 
 

@@ -597,6 +597,15 @@ header .meta { max-width: 78ch; margin: 0; }
   pointer-events: none;
 }
 .accept-frame { position: relative; min-height: 32rem; }
+dialog.corpus-prompt {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1rem;
+}
+dialog.corpus-prompt p { margin: 0 0 0.75rem; }
+dialog.corpus-prompt form { display: flex; gap: 0.5rem; }
 .detail-window {
   position: absolute;
   top: 0;
