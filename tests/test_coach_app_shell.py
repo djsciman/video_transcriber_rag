@@ -513,3 +513,26 @@ def test_module_help_is_for_the_coach():
     from coach_app.app import CoachApp
 
     assert inspect.signature(CoachApp.__init__).parameters["host"].default == "127.0.0.1"
+
+
+def test_ctrl_c_reaches_the_waiting_server(tmp_path):
+    app = CoachApp(tmp_path, port=0)
+    app.start()
+    real_join = app._thread.join
+
+    def join(timeout=None):
+        assert timeout is not None and timeout > 0
+        raise KeyboardInterrupt
+
+    app._thread.join = join
+    try:
+        try:
+            app.wait()
+        except KeyboardInterrupt:
+            interrupted = True
+        else:
+            interrupted = False
+        assert interrupted
+    finally:
+        app._thread.join = real_join
+        app.stop()

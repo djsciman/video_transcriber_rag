@@ -5,17 +5,17 @@
 {% endfor %}
 </nav>
 <div class="hop-acc-body">
-<p class="hop-caption">One hop field at a time. Ctrl+click keeps more than one value on a chip.</p>
+<p class="hop-caption">Selected values stay at the top. Click a selected value to remove it.</p>
 {% if long %}
-<label class="visually-hidden" for="hop_q">Filter remaining {{ open_label }}</label>
-<input id="hop_q" name="hop_q" type="search" placeholder="Filter remaining {{ open_label }} values" value="{{ hop_q }}">
+<label class="visually-hidden" for="hop_q">Filter {{ open_label }}</label>
+<input id="hop_q" name="hop_q" type="search" placeholder="Filter {{ open_label }} values" value="{{ hop_q }}">
 {% endif %}
-<p class="count">{% if remaining_total > remaining|length %}Showing {{ remaining|length }} of {{ remaining_total }}. Type to narrow.{% else %}{{ remaining|length }} remaining{% endif %}</p>
+<p class="count">{% if remaining_total > remaining|length %}Showing {{ remaining|length }} of {{ remaining_total }}. Type to narrow.{% else %}{{ remaining|length }} values{% endif %}</p>
 <div class="hop-values">
 {% for value in remaining %}
-<button type="submit" name="{{ open_name }}" value="{{ value.value }}">{{ value.html|safe }}</button>
+<button type="submit" name="{{ open_name }}" value="{{ value.value }}"{% if value.selected %} aria-pressed="true"{% endif %}>{{ value.html|safe }}</button>
 {% else %}
-<div class="empty">No remaining values.</div>
+<div class="empty">No values.</div>
 {% endfor %}
 </div>
 {% for hidden in hiddens %}

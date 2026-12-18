@@ -376,51 +376,73 @@ LEAVE_SCRIPT = """
     parts.sort();
     return parts.join("\\n");
   }
+  function activeSitting() {
+    return document.querySelector("form.sitting");
+  }
+  function sittingDirty(form) {
+    if (!form || form.__coachClean == null) return false;
+    return fieldState(form) !== form.__coachClean;
+  }
+  function confirmLeave() {
+    if (!sittingDirty(activeSitting())) return true;
+    return window.confirm("You have unsaved changes. If you leave, those changes will be lost. Leave anyway?");
+  }
+  function reduced() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function leaveThen(run) {
+    var panel = document.querySelector(".detail-window");
+    if (!panel || reduced()) {
+      run();
+      return;
+    }
+    panel.classList.remove("is-open");
+    panel.classList.remove("is-settled");
+    panel.classList.add("is-leaving");
+    window.setTimeout(run, 220);
+  }
+  function goBack() {
+    var form = activeSitting();
+    if (!form || form.getAttribute("data-leaving") === "1") return;
+    if (!confirmLeave()) return;
+    form.setAttribute("data-leaving", "1");
+    leaveThen(closeToSheet);
+  }
+  var sittingKeys = false;
   function bindSitting() {
-    var form = document.querySelector(".sitting");
-    if (!form || form.getAttribute("data-bound") === "1") return;
-    form.setAttribute("data-bound", "1");
-    var clean = fieldState(form);
-    function unsaved() {
-      return fieldState(form) !== clean;
+    var form = activeSitting();
+    if (form && form.getAttribute("data-bound") !== "1") {
+      form.setAttribute("data-bound", "1");
+      form.__coachClean = fieldState(form);
+      form.addEventListener("submit", function (event) {
+        var submitter = event.submitter;
+        if (!submitter || !submitter.hasAttribute("data-leave")) return;
+        if (submitter.value === "back") {
+          if (form.getAttribute("data-leaving") === "1") return;
+          event.preventDefault();
+          goBack();
+          return;
+        }
+        if (form.getAttribute("data-leaving") === "1" || reduced()) return;
+        event.preventDefault();
+        form.setAttribute("data-leaving", "1");
+        leaveThen(function () { form.requestSubmit(submitter); });
+      });
     }
-    function confirmLeave() {
-      if (!unsaved()) return true;
-      return window.confirm("You have unsaved changes. If you leave, those changes will be lost. Leave anyway?");
-    }
-    function reduced() {
-      return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    }
-    function leaveThen(run) {
-      var panel = document.querySelector(".detail-window");
-      if (!panel || reduced()) {
-        run();
-        return;
-      }
-      panel.classList.remove("is-open");
-      panel.classList.remove("is-settled");
-      panel.classList.add("is-leaving");
-      window.setTimeout(run, 220);
-    }
-    function goBack() {
-      var back = form.querySelector('button[name="action"][value="back"]');
-      if (back && form.requestSubmit) {
-        form.requestSubmit(back);
-        return;
-      }
-      var href = form.getAttribute("data-return");
-      if (!href) return;
-      leaveThen(function () { window.location.assign(href); });
-    }
+    if (sittingKeys) return;
+    sittingKeys = true;
     document.addEventListener("keydown", function (event) {
       if (event.key !== "Escape") return;
-      if (!form.getAttribute("data-return") && !form.querySelector('button[name="action"][value="back"]')) return;
+      var current = activeSitting();
+      if (!current) return;
+      if (!current.getAttribute("data-return") && !current.querySelector('button[name="action"][value="back"]')) return;
       event.preventDefault();
       goBack();
     });
     document.addEventListener("click", function (event) {
+      var current = activeSitting();
       var panel = document.querySelector(".detail-window.is-open, .detail-window.is-settled");
-      if (!panel) return;
+      if (!panel || !current) return;
       if (event.target.closest(".detail-window")) return;
       if (event.target.closest(".job-tabs") || event.target.closest(".settings-button") || event.target.closest("#settings-panel")) {
         if (!confirmLeave()) {
@@ -429,39 +451,159 @@ LEAVE_SCRIPT = """
         }
         return;
       }
-      if (!form.getAttribute("data-return") && !form.querySelector('button[name="action"][value="back"]')) return;
+      if (!current.getAttribute("data-return") && !current.querySelector('button[name="action"][value="back"]')) return;
       event.preventDefault();
       goBack();
     }, true);
-    form.addEventListener("submit", function (event) {
-      var submitter = event.submitter;
-      if (!submitter || !submitter.hasAttribute("data-leave")) return;
-      if (submitter.value === "back" && form.getAttribute("data-leaving") !== "1") {
-        if (!confirmLeave()) {
-          event.preventDefault();
-          return;
-        }
-      }
-      if (form.getAttribute("data-leaving") === "1" || reduced()) return;
-      event.preventDefault();
-      form.setAttribute("data-leaving", "1");
-      leaveThen(function () { form.requestSubmit(submitter); });
+  }
+  var placeKey = "coach-app-place";
+  function pathKey(href) {
+    try {
+      var url = new URL(href, window.location.origin);
+      var entries = [];
+      url.searchParams.forEach(function (value, key) {
+        entries.push([key, value]);
+      });
+      entries.sort(function (a, b) {
+        if (a[0] === b[0]) return a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0;
+        return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+      });
+      var next = new URLSearchParams();
+      entries.forEach(function (pair) { next.append(pair[0], pair[1]); });
+      var search = next.toString();
+      return url.pathname + (search ? "?" + search : "");
+    } catch (err) {
+      return "";
+    }
+  }
+  function sheetPath() {
+    return pathKey(window.location.href);
+  }
+  function pathOf(href) {
+    if (!href) return "";
+    return pathKey(href);
+  }
+  function sheetBehind() {
+    if (!document.querySelector(".detail-window")) return sheetPath();
+    var form = document.querySelector("form.sitting[data-return]");
+    if (!form) return "";
+    return pathOf(form.getAttribute("data-return") || "");
+  }
+  function placeBoxes() {
+    var boxes = [{
+      sel: "window",
+      x: window.scrollX || 0,
+      y: window.scrollY || window.pageYOffset || 0
+    }];
+    [".queue-grid", ".hit-grid", "ul.queue.rows", ".hop-values"].forEach(function (sel) {
+      Array.prototype.forEach.call(document.querySelectorAll(sel), function (el, index) {
+        if (el.closest && el.closest(".detail-window")) return;
+        boxes.push({
+          sel: sel,
+          index: index,
+          x: el.scrollLeft || 0,
+          y: el.scrollTop || 0
+        });
+      });
     });
+    return boxes;
   }
-  var scrollKey = "coach-app-scroll-y";
-  function saveScroll() {
+  function savePlace() {
+    if (document.querySelector(".detail-window")) return;
     try {
-      sessionStorage.setItem(scrollKey, String(window.scrollY || window.pageYOffset || 0));
+      sessionStorage.setItem(placeKey, JSON.stringify({
+        url: sheetPath(),
+        boxes: placeBoxes()
+      }));
     } catch (err) {}
   }
-  function restoreScroll() {
+  function restorePlace() {
+    var raw;
+    try { raw = sessionStorage.getItem(placeKey); } catch (err) { return; }
+    if (!raw) return;
+    var payload;
+    try { payload = JSON.parse(raw); } catch (err) { return; }
+    if (!payload || payload.url !== sheetBehind()) return;
+    (payload.boxes || []).forEach(function (box) {
+      if (!box) return;
+      if (box.sel === "window") {
+        window.scrollTo(box.x || 0, box.y || 0);
+        return;
+      }
+      var nodes = document.querySelectorAll(box.sel);
+      var el = nodes[box.index || 0];
+      if (!el || (el.closest && el.closest(".detail-window"))) return;
+      el.scrollLeft = box.x || 0;
+      el.scrollTop = box.y || 0;
+    });
+    pinWindow();
+  }
+  function pinWindow() {
+    var panel = document.querySelector(".detail-window");
+    var frame = panel && panel.closest(".accept-frame");
+    if (!panel || !frame) return;
+    var frameRect = frame.getBoundingClientRect();
+    var header = document.querySelector("header");
+    var headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+    var top = Math.max(frameRect.top, headerBottom, 0);
+    panel.style.position = "fixed";
+    panel.style.top = top + "px";
+    panel.style.right = Math.max(window.innerWidth - frameRect.right, 0) + "px";
+    panel.style.bottom = "0px";
+    panel.style.left = "auto";
+    panel.style.height = "auto";
+  }
+  function closeToSheet() {
+    var form = document.querySelector("form.sitting[data-return]");
+    var ret = form ? (form.getAttribute("data-return") || "") : "";
+    var depth = 0;
+    var sheet = "";
     try {
-      var raw = sessionStorage.getItem(scrollKey);
-      if (raw == null || raw === "") return;
-      var y = Number(raw);
-      if (!isFinite(y)) return;
-      window.scrollTo(0, y);
+      depth = Number(sessionStorage.getItem("coach-app-sheet-depth") || "0");
+      sheet = sessionStorage.getItem("coach-app-sheet-url") || "";
     } catch (err) {}
+    var retPath = pathOf(ret);
+    if (depth >= 1 && sheet && retPath && sheet === retPath && window.history.length > depth) {
+      try { sessionStorage.setItem("coach-app-sheet-depth", "0"); } catch (err) {}
+      window.history.go(-depth);
+      return;
+    }
+    var target = retPath || ret;
+    if (target) {
+      window.location.assign(target);
+      return;
+    }
+    var back = document.querySelector('form.sitting button[name="action"][value="back"]');
+    if (back && back.form && back.form.requestSubmit) back.form.requestSubmit(back);
+  }
+  function rememberSheet() {
+    if (window.__coachSheetCounted) return;
+    var panel = document.querySelector(".detail-window");
+    var nav = performance.getEntriesByType("navigation")[0];
+    var kind = nav ? nav.type : "navigate";
+    try {
+      if (!panel) {
+        sessionStorage.setItem("coach-app-sheet-url", sheetPath());
+        sessionStorage.setItem("coach-app-sheet-depth", "0");
+        sessionStorage.removeItem("coach-app-sheet-armed");
+        return;
+      }
+      if (kind !== "navigate") return;
+      window.__coachSheetCounted = true;
+      var armed = sessionStorage.getItem("coach-app-sheet-armed") === "1";
+      var depth = Number(sessionStorage.getItem("coach-app-sheet-depth") || "0");
+      if (armed || depth >= 1) {
+        sessionStorage.setItem("coach-app-sheet-depth", String(depth + 1));
+      }
+      sessionStorage.removeItem("coach-app-sheet-armed");
+    } catch (err) {}
+  }
+  function armSheet(href) {
+    if (document.querySelector(".detail-window")) return;
+    var text = href || "";
+    if (text.indexOf("editor=") < 0 && text.indexOf("pick=") < 0) return;
+    try { sessionStorage.setItem("coach-app-sheet-armed", "1"); } catch (err) {}
+    savePlace();
   }
   function reenableFindFields() {
     Array.prototype.forEach.call(
@@ -494,18 +636,42 @@ LEAVE_SCRIPT = """
     });
   }
   function bindScrollLock() {
+    var placeTimer = 0;
     document.addEventListener(
       "click",
       function (event) {
-        if (event.target.closest("a, button, summary, input, label, select")) {
-          saveScroll();
-        }
+        var anchor = event.target.closest("a[href]");
+        if (anchor) armSheet(anchor.getAttribute("href") || "");
+        if (!document.querySelector(".detail-window")) savePlace();
       },
       true
     );
-    window.addEventListener("beforeunload", saveScroll);
+    document.addEventListener(
+      "submit",
+      function (event) {
+        var form = event.target;
+        if (!form || form.id !== "queue-edit") return;
+        try { sessionStorage.setItem("coach-app-sheet-armed", "1"); } catch (err) {}
+        savePlace();
+      },
+      true
+    );
+    document.addEventListener(
+      "scroll",
+      function () {
+        if (document.querySelector(".detail-window")) {
+          pinWindow();
+          return;
+        }
+        window.clearTimeout(placeTimer);
+        placeTimer = window.setTimeout(savePlace, 60);
+      },
+      true
+    );
+    window.addEventListener("resize", pinWindow);
+    window.addEventListener("beforeunload", savePlace);
     document.body.addEventListener("htmx:beforeRequest", function (event) {
-      saveScroll();
+      savePlace();
       var source = event.detail && event.detail.elt;
       var form = source && source.closest ? source.closest("form.find-well") : null;
       if (!form && source && source.tagName === "FORM" && source.classList.contains("find-well")) {
@@ -514,13 +680,27 @@ LEAVE_SCRIPT = """
       scrubFindForm(form);
     });
     document.body.addEventListener("htmx:afterRequest", reenableFindFields);
+    document.body.addEventListener("htmx:afterRequest", function (event) {
+      var detail = event.detail || {};
+      var xhr = detail.xhr;
+      if (!xhr || xhr.status < 200 || xhr.status >= 300) return;
+      var elt = detail.elt;
+      if (!elt || !elt.getAttribute) return;
+      var value = elt.getAttribute("value") || "";
+      if (value !== "save" && value !== "save_and_accept" && value !== "update_corpus" && value !== "write_corpus") return;
+      var host = elt.closest ? elt.closest("form.sitting") : null;
+      if (!host) return;
+      host.__coachClean = fieldState(host);
+    });
     document.body.addEventListener("htmx:afterSwap", function () {
       reenableFindFields();
-      restoreScroll();
-      window.requestAnimationFrame(restoreScroll);
+      mountGrids();
+      bindSitting();
+      restorePlace();
+      window.requestAnimationFrame(restorePlace);
     });
     document.body.addEventListener("htmx:historyRestore", function () {
-      window.requestAnimationFrame(restoreScroll);
+      window.requestAnimationFrame(restorePlace);
     });
   }
   function ensureAdvancedHidden(open) {
@@ -625,14 +805,41 @@ LEAVE_SCRIPT = """
     });
   }
   function start() {
+    rememberSheet();
     bindScrollLock();
     bindAdvancedSearch();
-    restoreScroll();
-    window.requestAnimationFrame(restoreScroll);
     mountGrids();
     refreshSelect();
     bindSitting();
+    restorePlace();
+    pinWindow();
+    window.requestAnimationFrame(function () {
+      restorePlace();
+      pinWindow();
+    });
   }
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted && !document.querySelector(".detail-window")) {
+      try {
+        sessionStorage.setItem("coach-app-sheet-url", sheetPath());
+        sessionStorage.setItem("coach-app-sheet-depth", "0");
+        sessionStorage.removeItem("coach-app-sheet-armed");
+      } catch (err) {}
+      restorePlace();
+      return;
+    }
+    if (event.persisted) {
+      pinWindow();
+      return;
+    }
+    rememberSheet();
+    restorePlace();
+    pinWindow();
+  });
+  window.addEventListener("load", function () {
+    restorePlace();
+    pinWindow();
+  });
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);
   } else {

@@ -5,6 +5,7 @@ import re
 from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.request import Request, urlopen
 
 from coach_app.app import CoachApp
 from coach_app.extracted_index import ExtractedIndex
@@ -301,15 +302,6 @@ def _sitting_form(markup: str) -> dict[str, object]:
     return next(form for form in page.forms if "technique_steps" in form["textareas"])
 
 
-def _corpus_form(markup: str) -> dict[str, object]:
-    page = _SittingPage(markup)
-    return next(
-        form
-        for form in page.forms
-        if any(button["value"] == "write_corpus" for button in form["buttons"])
-    )
-
-
 def _posted(base: str, form: dict[str, object], **overrides: str) -> str:
     fields = dict(form["inputs"])
     fields.update(form["textareas"])
@@ -333,6 +325,7 @@ def test_back_drops_edits_and_save_and_accept_mints_one_identifier(tmp_path):
         assert labels[0] == "Back"
         assert "Save" in labels
         assert "Save and Accept" in labels
+        assert "Update Corpus" in labels
         assert "Add technique" not in labels
         assert "Add concept" not in labels
         assert "Yes" not in labels
@@ -366,24 +359,25 @@ def test_back_drops_edits_and_save_and_accept_mints_one_identifier(tmp_path):
             technique_steps=CORRECTED_STEPS,
             action="save",
         )
-        assert "Update the corpus JSON file for this chapter?" in saved
+        assert "Update the corpus JSON file for this chapter?" not in saved
+        assert '<dialog class="corpus-prompt"' not in saved
+        assert 'role="dialog"' in saved
+        assert "is-settled" in saved.split('class="detail-window', 1)[1].split(">", 1)[0]
+        assert ">Update Corpus<" in saved
         assert _Fields(saved).textareas["technique_steps"] == CORRECTED_STEPS
         held = _technique(location)
         assert held.technique_steps == CORRECTED_STEPS
         assert held.status == "unreviewed"
         assert held.unique_identifier == ""
-        stayed = _posted(base, _corpus_form(saved), action="skip_corpus")
-        assert "Update the corpus JSON file for this chapter?" not in stayed
-        assert _Fields(stayed).textareas["technique_steps"] == CORRECTED_STEPS
         asked = _posted(
             base,
-            _sitting_form(stayed),
+            _sitting_form(saved),
             technique_steps=CORRECTED_STEPS,
             action="save_and_accept",
         )
-        assert "Update the corpus JSON file for this chapter?" in asked
-        accepted = _posted(base, _corpus_form(asked), action="skip_corpus")
-        assert 'role="dialog"' not in accepted
+        assert "Update the corpus JSON file for this chapter?" not in asked
+        accepted = asked
+        assert 'role="dialog"' in accepted
         hint = re.search(r'<p class="next-step">(.*?)</p>', accepted, re.S)
         assert hint is not None
         assert "Curate" in hint.group(1)
@@ -530,7 +524,8 @@ def test_save_and_accept_stores_presented_steps_until_the_corpus_is_updated(
             technique_steps=PRESENTED_STEPS,
             action="save_and_accept",
         )
-        assert "Update the corpus JSON file for this chapter?" in asked
+        assert "Update the corpus JSON file for this chapter?" not in asked
+        assert ">Update Corpus<" in asked
         corpus = json.loads((tmp_path / "volume.json").read_text(encoding="utf-8"))
         assert corpus["chapters"][0]["techniques"][0]["technique_steps"] == PACKED_STEPS
         index = ExtractedIndex.open(location, embedder=_stub_embedder)
@@ -538,7 +533,12 @@ def test_save_and_accept_stores_presented_steps_until_the_corpus_is_updated(
             stored = index.keyword_search("reshoot", kind="techniques")[0]
             assert stored.technique_steps == PRESENTED_STEPS
             assert stored.status == "reviewed"
-            _posted(base, _corpus_form(asked), action="write_corpus")
+            _posted(
+                base,
+                _sitting_form(asked),
+                technique_steps=PRESENTED_STEPS,
+                action="update_corpus",
+            )
             stored = index.keyword_search("reshoot", kind="techniques")[0]
         finally:
             index.close()
@@ -908,9 +908,11 @@ def test_edit_applies_the_same_save_to_every_selected_row(tmp_path):
         fields["pick"] = picks
         saved = _post(base + form["action"], fields)
         assert 'id="sitting-title">Edit 2 items</h2>' in saved
-        assert "Update the corpus JSON file for this chapter?" in saved
-        prompt = saved.split('class="corpus-prompt"', 1)[1].split("</dialog>", 1)[0]
-        assert prompt.count('name="pick"') == 2
+        assert "Update the corpus JSON file for this chapter?" not in saved
+        assert '<dialog class="corpus-prompt"' not in saved
+        assert ">Update Corpus<" in saved
+        sitting = saved.split('class="sitting"', 1)[1].split("</form>", 1)[0]
+        assert sitting.count('name="pick"') == 2
     index = ExtractedIndex.open(tmp_path / "extracted.sqlite", embedder=_stub_embedder)
     try:
         rows = {row.named_move: row for row in index.rows() if row.kind == "technique"}
@@ -920,3 +922,107 @@ def test_edit_applies_the_same_save_to_every_selected_row(tmp_path):
     assert rows["Knee slice"].technique_steps == CORRECTED_STEPS
     assert rows["Butterfly sweep"].status == "unreviewed"
     assert rows["Knee slice"].status == "unreviewed"
+
+
+def _form_pairs(fields: dict) -> list[tuple[str, str]]:
+    pairs = []
+    for key, value in fields.items():
+        if isinstance(value, (list, tuple)):
+            pairs.extend((key, item) for item in value)
+        else:
+            pairs.append((key, value))
+    return pairs
+
+
+def test_save_with_htmx_updates_the_status_line_and_leaves_the_window(tmp_path):
+    location = _seed_index(tmp_path)
+    with CoachApp(tmp_path, embedder=_stub_embedder) as app:
+        base = app.url.rstrip("/")
+        queue = _get(base + "/accept?" + urlencode({"words": "reshoot"}))
+        opened = _get(base + edit_url(queue, "Butterfly sweep"))
+        form = _sitting_form(opened)
+        fields = dict(form["inputs"])
+        fields.update(form["textareas"])
+        fields["technique_steps"] = CORRECTED_STEPS
+        fields["action"] = "save"
+        request = Request(
+            base + form["action"],
+            data=urlencode(_form_pairs(fields)).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "HX-Request": "true",
+            },
+        )
+        with urlopen(request, timeout=5) as response:
+            body = response.read().decode("utf-8")
+            assert response.status == 200
+        assert body.startswith('<p id="sitting-status"')
+        assert "Saved." in body
+        assert "<html" not in body.lower()
+        assert "detail-window" not in body
+        assert "<video" not in body.lower()
+    held = _technique(location)
+    assert held.technique_steps == CORRECTED_STEPS
+    assert held.status == "unreviewed"
+
+
+def test_hop_list_keeps_the_other_values_and_a_second_click_clears_the_filter(tmp_path):
+    location = _seed_index(tmp_path)
+    index = ExtractedIndex.open(location, embedder=_stub_embedder)
+    index.ingest_chapter(
+        _volume(),
+        {
+            "title": "CLOSED GUARD",
+            "start": 40.0,
+            "techniques": [
+                {
+                    **PROCESS_TECHNIQUE,
+                    "named_move": "Hip bump",
+                    "start_position": "closed-guard",
+                }
+            ],
+            "concepts": [],
+        },
+    )
+    index.close()
+    with CoachApp(tmp_path, embedder=_stub_embedder) as app:
+        base = app.url.rstrip("/")
+        selected = _get(
+            base
+            + "/accept?"
+            + urlencode(
+                [
+                    ("advanced", "1"),
+                    ("hop", "start_position"),
+                    ("start_position", "closed-guard"),
+                ]
+            )
+        )
+        values = selected.split('class="hop-values"', 1)[1].split("</div>", 1)[0]
+        assert 'name="start_position" value="closed-guard" aria-pressed="true"' in values
+        assert re.search(
+            r'<button type="submit" name="start_position" value="butterfly-guard">',
+            values,
+        )
+        assert values.index('value="closed-guard"') < values.index('value="butterfly-guard"')
+        assert "Click a selected value to remove it." in selected
+        cleared = _get(
+            base
+            + "/accept?"
+            + urlencode(
+                [
+                    ("advanced", "1"),
+                    ("hop", "start_position"),
+                    ("start_position", "closed-guard"),
+                    ("start_position", "closed-guard"),
+                ]
+            )
+        )
+        again = cleared.split('class="hop-values"', 1)[1].split("</div>", 1)[0]
+        assert 'value="closed-guard"' in again
+        assert 'value="butterfly-guard"' in again
+        assert 'aria-pressed="true"' not in again
+        if 'class="hop-chips"' in cleared:
+            chips = cleared.split('class="hop-chips"', 1)[1].split("</div>", 1)[0]
+            assert "closed-guard" not in chips

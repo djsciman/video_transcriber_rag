@@ -6,9 +6,11 @@ import hashlib
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -49,7 +51,8 @@ TYPE_CLASS = {
 PAINT_CLASSES = set(RULESET_CLASS.values()) | set(OCCUPANCY_CLASS.values()) | set(TYPE_CLASS.values())
 AVATAR_HUES = 8
 ICON_CREDIT = (
-    "Icons made by Lorc, Delapouite. Available on https://game-icons.net"
+    "Icons made by Lorc, Delapouite, Skoll, Sbed. "
+    "Available on https://game-icons.net"
 )
 _FAMILY_ICON = {
     "guard": "guard",
@@ -62,6 +65,83 @@ _FAMILY_ICON = {
     "other": "circle",
     "submission": "submission",
 }
+ICON_ORDER = (
+    "guard",
+    "knot",
+    "turtle",
+    "weight",
+    "gate",
+    "backpack",
+    "standing",
+    "circle",
+    "submission",
+)
+MORE_ICONS = (
+    "kimono",
+    "black-belt",
+    "grab",
+    "high-kick",
+    "kneeling",
+    "pull",
+    "push",
+    "biceps",
+    "back-pain",
+    "spine-arrow",
+    "padlock",
+    "stopwatch",
+    "body-balance",
+    "barefoot",
+    "knee-pad",
+    "elbow-pad",
+    "fist",
+    "open-palm",
+    "cartwheel",
+    "cycle",
+    "handcuffs",
+    "prisoner",
+    "falling",
+    "scales",
+    "muscle-up",
+)
+ICON_COLOR = {
+    "guard": "#1e3a8a",
+    "knot": "#7c2d12",
+    "turtle": "#14532d",
+    "weight": "#3f6212",
+    "gate": "#854d0e",
+    "backpack": "#312e81",
+    "standing": "#134e4a",
+    "circle": "#3f3f46",
+    "submission": "#9f1239",
+    "kimono": "#172554",
+    "black-belt": "#18181b",
+    "grab": "#7f1d1d",
+    "high-kick": "#c2410c",
+    "kneeling": "#365314",
+    "pull": "#1d4ed8",
+    "push": "#0f766e",
+    "biceps": "#be123c",
+    "back-pain": "#4c1d95",
+    "spine-arrow": "#155e75",
+    "padlock": "#713f12",
+    "stopwatch": "#334155",
+    "body-balance": "#166534",
+    "barefoot": "#44403c",
+    "knee-pad": "#92400e",
+    "elbow-pad": "#57534e",
+    "fist": "#881337",
+    "open-palm": "#1e40af",
+    "cartwheel": "#6d28d9",
+    "cycle": "#0e7490",
+    "handcuffs": "#374151",
+    "prisoner": "#4a044e",
+    "falling": "#9a3412",
+    "scales": "#064e3b",
+    "muscle-up": "#831843",
+}
+_MAX_PHOTO = 2_000_000
+_WIKIDATA_QUIET_SECONDS = 600
+_WIKIDATA_QUIET_UNTIL = 0.0
 _MENU_COLUMNS = {
     "ruleset",
     "start_occupancy",
@@ -171,14 +251,14 @@ def catalog_values(column: str) -> tuple[str, ...]:
     return ()
 
 
-def instructor_html(name: str, *, fetch=None) -> str:
-    mark = instructor_mark(name, fetch=fetch)
+def instructor_html(name: str, *, fetch=None, lookup: bool = True) -> str:
+    mark = instructor_mark(name, fetch=fetch, lookup=lookup)
     if not mark:
         return escape(name) if name else ""
     return _instructor_row(name, mark)
 
 
-def instructor_mark(name: str, *, fetch=None) -> str:
+def instructor_mark(name: str, *, fetch=None, lookup: bool = True) -> str:
     """Round photo or initials for this instructor. Empty when the name is empty."""
     slug = instructor_slug(name)
     if not slug:
@@ -190,10 +270,23 @@ def instructor_mark(name: str, *, fetch=None) -> str:
         if cached.get("status") == "photo" and _credit_file(slug, cached) is not None:
             return _photo_tag(slug)
         return _initials_tag(name)
-    if fetch is None and os.environ.get("COACH_APP_WIKIDATA", "1") == "0":
+    if not lookup:
+        return _initials_tag(name)
+    if fetch is None and (
+        _wikidata_paused() or os.environ.get("COACH_APP_WIKIDATA", "1") == "0"
+    ):
         return _initials_tag(name)
     finder = fetch_commons if fetch is None else fetch
-    found = finder(name)
+    try:
+        found = finder(name)
+    except (URLError, TimeoutError, OSError, ValueError) as error:
+        if fetch is None and (
+            not isinstance(error, HTTPError)
+            or error.code in {429, 503}
+            or error.code >= 500
+        ):
+            _pause_wikidata()
+        return _initials_tag(name)
     if isinstance(found, CommonsPhoto):
         filename = f"{slug}.commons{found.suffix}"
         folder = instructor_dir()
@@ -213,6 +306,15 @@ def instructor_mark(name: str, *, fetch=None) -> str:
         return _photo_tag(slug)
     _write_credit(slug, {"status": "initials", "name": name})
     return _initials_tag(name)
+
+
+def _wikidata_paused() -> bool:
+    return time.monotonic() < _WIKIDATA_QUIET_UNTIL
+
+
+def _pause_wikidata() -> None:
+    global _WIKIDATA_QUIET_UNTIL
+    _WIKIDATA_QUIET_UNTIL = time.monotonic() + _WIKIDATA_QUIET_SECONDS
 
 
 def instructor_slug(name: str) -> str:
@@ -390,10 +492,82 @@ def freely_licensed(name: str) -> bool:
 
 
 def position_html(column: str, text: str) -> str:
+    override = _node_mark(column, text)
+    if override is not None:
+        icon, color = override
+        return f"{icon_card_html(icon, color)} {escape(text)}"
     icon = _icon_name(column, text)
     if icon is None:
         return escape(text)
-    return f'{_icon_svg(icon)} {escape(text)}'
+    return f"{icon_card_html(icon)} {escape(text)}"
+
+
+def icon_card_html(icon: str, color: str = "") -> str:
+    """One family icon on its card. The color stays with that icon unless set."""
+    if icon not in ICON_COLOR:
+        return ""
+    paint = color.lower() if _hex_color(color) else ICON_COLOR[icon]
+    return (
+        f'<span class="icon-card" data-icon-card="{escape(icon, quote=True)}" '
+        f'style="background:{paint}">{_icon_svg(icon)}</span>'
+    )
+
+
+def default_icon(node) -> str:
+    stored = str(getattr(node, "mark_icon", "") or "")
+    if stored in ICON_COLOR:
+        return stored
+    if getattr(node, "kind", "") == "submission":
+        return "submission"
+    family = str(getattr(node, "family", "") or "other")
+    return _FAMILY_ICON.get(family, "circle")
+
+
+def default_color(node) -> str:
+    icon = default_icon(node)
+    stored = str(getattr(node, "mark_color", "") or "")
+    if _hex_color(stored):
+        return stored.lower()
+    return ICON_COLOR.get(icon, ICON_COLOR["circle"])
+
+
+def save_instructor_photo(name: str, data: bytes | None) -> str:
+    """Remember an instructor and, when bytes are present, store a thumbnail.
+
+    Returns "" when the name is stored, or a short refusal code.
+    """
+    title = str(name or "").strip()
+    slug = instructor_slug(title)
+    if not slug:
+        return "needs-instructor-name"
+    folder = instructor_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    if data is not None:
+        suffix = _image_suffix(data)
+        if not data or len(data) > _MAX_PHOTO or not suffix:
+            return "bad-thumbnail"
+        for old in _PHOTO_SUFFIXES:
+            path = folder / f"{slug}{old}"
+            if path.is_file():
+                path.unlink()
+        (folder / f"{slug}{suffix}").write_bytes(data)
+    (folder / f"{slug}.name").write_text(title + "\n", encoding="utf-8")
+    return ""
+
+
+def remembered_instructors() -> tuple[str, ...]:
+    folder = instructor_dir()
+    if not folder.is_dir():
+        return ()
+    names = []
+    for path in sorted(folder.glob("*.name")):
+        try:
+            text = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if text:
+            names.append(text)
+    return tuple(names)
 
 
 MARK_SCRIPT = """
@@ -592,6 +766,59 @@ def _credit_file(slug: str, payload: dict) -> Path | None:
         return path
     del slug
     return None
+
+
+def _hex_color(value: str) -> bool:
+    return bool(re.fullmatch(r"#[0-9a-fA-F]{6}", str(value or "")))
+
+
+def _image_suffix(data: bytes) -> str:
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return ".webp"
+    return ""
+
+
+def _node_mark(column: str, text: str) -> tuple[str, str] | None:
+    key = _norm(text)
+    if not key or column not in {"start_position", "end_position", "position"}:
+        return None
+    matches = []
+    for node in _request_nodes():
+        kind = str(getattr(node, "kind", "") or "")
+        if column in {"start_position", "position"} and kind != "position":
+            continue
+        if column == "end_position" and kind not in {"position", "submission"}:
+            continue
+        labels = [getattr(node, "id", ""), getattr(node, "name", "")]
+        labels.extend(getattr(node, "aliases", ()) or ())
+        folded = {_norm(str(item or "")) for item in labels}
+        folded.discard("")
+        if key not in folded:
+            continue
+        icon = str(getattr(node, "mark_icon", "") or "")
+        color = str(getattr(node, "mark_color", "") or "")
+        if icon in ICON_COLOR or _hex_color(color):
+            matches.append(node)
+    if not matches:
+        return None
+    node = matches[0]
+    if column == "end_position":
+        submissions = [
+            item for item in matches if getattr(item, "kind", "") == "submission"
+        ]
+        if submissions and _norm(text) in _submission_keys():
+            node = submissions[0]
+    icon = default_icon(node)
+    return icon, default_color(node)
+
+
+def _submission_keys() -> set[str]:
+    _positions, submissions = _maps()
+    return submissions
 
 
 def _icon_name(column: str, text: str) -> str | None:

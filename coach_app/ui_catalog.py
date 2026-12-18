@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from html import escape
 
-from coach_app.marks import value_html
+from coach_app.marks import (
+    ICON_COLOR,
+    ICON_ORDER,
+    MORE_ICONS,
+    default_color,
+    default_icon,
+    icon_card_html,
+    instructor_html,
+    remembered_instructors,
+    save_instructor_photo,
+    value_html,
+)
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -18,6 +30,7 @@ from coach_app.enrichment import (
 from coach_app.extracted_index import ExtractedIndex
 from coach_app.placement import SYSTEM_REQUIRES_TWO
 from coach_app.settings import extracted_index_path
+from coach_app.store import EnrichmentNode
 from coach_app.system import (
     UNCURATED_MEMBER,
     named_move_ready_for_system,
@@ -42,15 +55,61 @@ _EDITOR_KEYS = (
     "member_start",
     "member_index",
     "member_kind",
+    "instructor",
+    "add",
 )
 _KINDS = (
     ("position", "Positions"),
     ("type of move", "Types of move"),
     ("submission", "Submissions"),
     ("named move", "Named moves"),
+    ("instructor", "Instructors"),
     ("occupancy", "Occupancy"),
     ("ruleset", "Ruleset"),
 )
+_ADD_TITLE = {
+    "position": "Add position",
+    "type of move": "Add type of move",
+    "submission": "Add submission",
+    "named move": "Add named move",
+    "instructor": "Add instructor",
+}
+_ICON_LABEL = {
+    "guard": "Shield",
+    "knot": "Knot",
+    "turtle": "Turtle",
+    "weight": "Weight",
+    "gate": "Gate",
+    "backpack": "Backpack",
+    "standing": "Standing",
+    "circle": "Circle",
+    "submission": "Loop",
+    "kimono": "Gi",
+    "black-belt": "Belt",
+    "grab": "Grip",
+    "high-kick": "Kick",
+    "kneeling": "Knees",
+    "pull": "Pull",
+    "push": "Push",
+    "biceps": "Arm",
+    "back-pain": "Back",
+    "spine-arrow": "Posture",
+    "padlock": "Lock",
+    "stopwatch": "Time",
+    "body-balance": "Base",
+    "barefoot": "Feet",
+    "knee-pad": "Knee",
+    "elbow-pad": "Elbow",
+    "fist": "Fist",
+    "open-palm": "Palm",
+    "cartwheel": "Roll",
+    "cycle": "Turn",
+    "handcuffs": "Control",
+    "prisoner": "Pinned",
+    "falling": "Fall",
+    "scales": "Balance",
+    "muscle-up": "Hips",
+}
 _FIXED_KIND_VALUES = {
     "occupancy": FIXED_OCCUPANCY,
     "ruleset": FIXED_RULESET,
@@ -60,6 +119,8 @@ _REASONS = {
     "needs-curated": UNCURATED_MEMBER,
     "fixed-list": FIXED_LISTS,
     "needs-hop-name": "A hop catalog value needs a name.",
+    "needs-instructor-name": "An instructor needs a name.",
+    "bad-thumbnail": "Use a JPG, PNG, or WEBP thumbnail.",
 }
 def editor_of(fields: dict[str, list[str]]) -> str:
     editor = _text(fields, "editor")
@@ -106,6 +167,10 @@ def post_catalog(app, fields, *, page_path: str, default_return: str) -> str | N
         return _curate_member(app, fields, page_path)
     if action == "rename_hop" and editor == "catalog":
         return _rename_hop(app, fields, page_path, default_return)
+    if action == "add_hop" and editor == "catalog":
+        return _add_hop(app, fields, page_path, default_return)
+    if action == "save_instructor" and editor == "catalog":
+        return _save_instructor(fields, page_path)
     if action == "rename_fixed":
         return _location(page_path, fields, reason="fixed-list", settled="1")
     return None
@@ -245,14 +310,21 @@ def _member_curate_body(app, fields, page_path: str, index) -> str:
     )
 
 
+def _catalog_return(kind: str) -> str:
+    return "/curate?" + urlencode({"section": "catalog", "kind": kind})
+
+
 def catalog_tab_body(store, fields, *, page_path: str = "/curate") -> str:
     kind = _catalog_kind(store, fields)
-    return_to = "/curate?section=catalog"
+    return_to = _catalog_return(kind)
     kinds = _kind_tabs(page_path, fields, kind, in_place=True)
     listing = _kind_listing(store, fields, page_path, kind, return_to=return_to)
     return (
         '<section class="panel catalog-home">\n'
+        '<div class="catalog-head">\n'
         "<h2>Hop catalog</h2>\n"
+        f"{_add_control(page_path, kind)}\n"
+        "</div>\n"
         '<p class="kind-row">' + " ".join(kinds) + "</p>\n"
         f"{listing}"
         "</section>\n"
@@ -262,29 +334,46 @@ def catalog_tab_body(store, fields, *, page_path: str = "/curate") -> str:
 def _catalog_body(store, fields, page_path: str) -> str:
     kind = _catalog_kind(store, fields)
     node = _catalog_node(store, fields, kind)
-    kinds = _kind_tabs(page_path, fields, kind, in_place=False)
-    listing = _kind_listing(store, fields, page_path, kind, return_to=None)
-    if kind in _FIXED_KIND_VALUES:
+    instructor = _raw(fields, "instructor").strip()
+    adding = _text(fields, "add") == "1" and node is None
+    editing = node is not None or kind == "instructor" or adding
+    if adding and kind in CATALOG_HOP_FIELDS:
+        editor = _new_hop_editor(kind)
+        title = _ADD_TITLE[kind]
+    elif kind == "instructor":
+        editor = _instructor_editor(fields)
+        title = instructor or "Instructor"
+    elif kind in _FIXED_KIND_VALUES:
         editor = f"<p>{escape(FIXED_LISTS)}</p>\n"
+        title = "Occupancy" if kind == "occupancy" else "Ruleset"
     elif node is None:
         editor = "<p>Pick a value.</p>"
+        title = "Hop catalog"
     else:
         editor = (
             f'<input type="hidden" name="node" value="{escape(node.id, quote=True)}">\n'
             '<label for="hop_name">Name</label>\n'
             f'<input id="hop_name" name="hop_name" type="text" '
             f'value="{escape(node.name, quote=True)}">\n'
+            f"{_icon_fields(node) if node.kind in {'position', 'submission'} else ''}"
             '<button type="submit" name="action" value="rename_hop" data-leave>Save</button>\n'
         )
+        title = node.name
+    browser = ""
+    if not editing:
+        kinds = _kind_tabs(page_path, fields, kind, in_place=False)
+        listing = _kind_listing(store, fields, page_path, kind, return_to=None)
+        browser = '<p class="kind-row">' + " ".join(kinds) + "</p>\n" + listing
     hidden = _hiddens(fields, drop=("reason", "hop_name", "node"))
+    enctype = ' enctype="multipart/form-data"' if kind == "instructor" else ""
     return (
-        f'<form class="sitting" method="post" action="{escape(page_path, quote=True)}" '
+        f'<form class="sitting" method="post" action="{escape(page_path, quote=True)}"'
+        f'{enctype} '
         f'data-return="{escape(_return_path(fields, page_path), quote=True)}">\n'
         '<button type="submit" name="action" value="back" data-leave>Back</button>\n'
-        '<h2 id="sitting-title">Hop catalog</h2>\n'
+        f'<h2 id="sitting-title">{escape(title)}</h2>\n'
         f"{_reason(fields)}"
-        '<p class="kind-row">' + " ".join(kinds) + "</p>\n"
-        f"{listing}"
+        f"{browser}"
         f"{editor}"
         f"{hidden}\n"
         '<input type="hidden" name="editor" value="catalog">\n'
@@ -299,7 +388,13 @@ def _kind_tabs(page_path: str, fields, kind: str, *, in_place: bool) -> list[str
             href = page_path + "?" + urlencode({"section": "catalog", "kind": key})
         else:
             href = _location(
-                page_path, fields, kind=key, node=None, reason=None, settled=None
+                page_path,
+                fields,
+                kind=key,
+                node=None,
+                reason=None,
+                settled=None,
+                instructor=None,
             )
         current = ' aria-current="true"' if key == kind else ""
         kinds.append(
@@ -322,6 +417,8 @@ def _marked(kind: str, text: str) -> str:
 
 
 def _kind_listing(store, fields, page_path: str, kind: str, *, return_to: str | None) -> str:
+    if kind == "instructor":
+        return _instructor_listing(fields, page_path, return_to)
     if kind in _FIXED_KIND_VALUES:
         items = "".join(
             f"<li>{_marked(kind, item)}</li>" for item in _FIXED_KIND_VALUES[kind]
@@ -464,6 +561,54 @@ def _curate_member(app, fields, page_path: str) -> str:
     )
 
 
+def _add_control(page_path: str, kind: str) -> str:
+    if kind in _FIXED_KIND_VALUES or kind not in _ADD_TITLE:
+        return ""
+    return_to = _catalog_return(kind)
+    query = {
+        "editor": "catalog",
+        "kind": kind,
+        "return_to": return_to,
+    }
+    if kind != "instructor":
+        query["add"] = "1"
+    href = page_path + "?" + urlencode(query)
+    return f'<a class="catalog-add" href="{escape(href, quote=True)}">Add</a>'
+
+
+def _new_hop_editor(kind: str) -> str:
+    blank = EnrichmentNode(
+        kind=kind,
+        name="",
+        family="other" if kind == "position" else "",
+    )
+    icons = _icon_fields(blank) if kind in {"position", "submission"} else ""
+    return (
+        '<label for="hop_name">Name</label>\n'
+        '<input id="hop_name" name="hop_name" type="text" value="">\n'
+        f"{icons}"
+        '<button type="submit" name="action" value="add_hop" data-leave>Save</button>\n'
+    )
+
+
+def _add_hop(app, fields, page_path: str, default_return: str) -> str:
+    kind = _text(fields, "kind")
+    title = _raw(fields, "hop_name").strip()
+    if kind not in CATALOG_HOP_FIELDS:
+        return _location(page_path, fields, reason="fixed-list", settled="1")
+    if not title:
+        return _location(page_path, fields, add="1", reason="needs-hop-name", settled="1")
+    stored = app.store.put_enrichment_node(
+        EnrichmentNode(
+            kind=kind,
+            name=title,
+            family="other" if kind == "position" else "",
+        )
+    )
+    _apply_mark(app.store, stored.id, fields)
+    return safe_return(_text(fields, "return_to"), default_return)
+
+
 def _rename_hop(app, fields, page_path: str, default_return: str) -> str:
     index = _open_index(app)
     try:
@@ -474,6 +619,7 @@ def _rename_hop(app, fields, page_path: str, default_return: str) -> str:
         if index is not None:
             index.close()
     if not reason:
+        _apply_mark(app.store, _text(fields, "node"), fields)
         return safe_return(_text(fields, "return_to"), default_return)
     code = "fixed-list" if reason == FIXED_LISTS else "needs-hop-name"
     return _location(page_path, fields, reason=code, settled="1")
@@ -601,9 +747,183 @@ def _named_move_hits(store, fields, page_path: str) -> str:
     )
 
 
+def _icon_choice(icon: str, chosen: str) -> str:
+    checked = " checked" if icon == chosen else ""
+    label = _ICON_LABEL.get(icon, icon)
+    return (
+        '<label class="icon-choice">'
+        f'<input type="radio" name="mark_icon" value="{escape(icon, quote=True)}"'
+        f'{checked}>'
+        f"{icon_card_html(icon, ICON_COLOR[icon])}"
+        f"<span>{escape(label)}</span>"
+        "</label>"
+    )
+
+
+def _icon_fields(node) -> str:
+    chosen = default_icon(node)
+    paint = default_color(node)
+    primary = "\n".join(_icon_choice(icon, chosen) for icon in ICON_ORDER)
+    extra = "\n".join(_icon_choice(icon, chosen) for icon in MORE_ICONS)
+    opened = " open" if chosen in MORE_ICONS else ""
+    return (
+        '<fieldset class="icon-picker">\n'
+        "<legend>Icon</legend>\n"
+        + primary
+        + "\n</fieldset>\n"
+        f'<details class="more-icons"{opened}>\n'
+        "<summary>More icons</summary>\n"
+        '<div class="icon-picker">\n'
+        + extra
+        + "\n</div>\n"
+        "</details>\n"
+        '<label for="mark_color">Card color</label>\n'
+        f'<input id="mark_color" name="mark_color" type="color" '
+        f'value="{escape(paint, quote=True)}">\n'
+    )
+
+
+def _apply_mark(store, node_id: str, fields) -> None:
+    icons = [item for item in (fields.get("mark_icon") or []) if item]
+    colors = [item for item in (fields.get("mark_color") or []) if item]
+    if len(icons) != 1 or len(colors) != 1:
+        return
+    if icons[0] not in ICON_COLOR or not re.fullmatch(r"#[0-9a-fA-F]{6}", colors[0]):
+        return
+    node = store.enrichment_node(node_id)
+    if node is None or node.kind not in {"position", "submission"}:
+        return
+    store.set_enrichment_mark(node_id, icons[0], colors[0].lower())
+
+
+def _instructor_editor(fields) -> str:
+    name = _raw(fields, "instructor").strip()
+    preview = f"{instructor_html(name)}\n" if name else ""
+    return (
+        f"{preview}"
+        '<label for="instructor_name">Instructor</label>\n'
+        f'<input id="instructor_name" name="instructor_name" type="text" '
+        f'value="{escape(name, quote=True)}">\n'
+        '<label for="thumbnail">Thumbnail</label>\n'
+        '<input id="thumbnail" name="thumbnail" type="file" '
+        'accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">\n'
+        '<p class="hint">JPG, PNG, or WEBP.</p>\n'
+        '<button type="submit" name="action" value="save_instructor" data-leave>Save</button>\n'
+    )
+
+
+def _save_instructor(fields, page_path: str) -> str:
+    name = _raw(fields, "instructor_name") or _raw(fields, "instructor")
+    reason = save_instructor_photo(name, _posted_thumbnail())
+    if reason:
+        return _location(
+            page_path,
+            fields,
+            kind="instructor",
+            instructor=name.strip(),
+            node=None,
+            reason=reason,
+            settled="1",
+        )
+    return _location(
+        page_path,
+        fields,
+        kind="instructor",
+        instructor=name.strip(),
+        node=None,
+        reason=None,
+        settled="1",
+    )
+
+
+def _posted_thumbnail() -> bytes | None:
+    try:
+        from flask import g, has_request_context
+    except ImportError:
+        return None
+    if not has_request_context():
+        return None
+    data = getattr(g, "instructor_upload", None)
+    return data if isinstance(data, bytes) else None
+
+
+def _instructor_listing(fields, page_path: str, return_to: str | None) -> str:
+    source = fields
+    if return_to is not None:
+        source = {
+            "editor": ["catalog"],
+            "return_to": [return_to],
+            "kind": ["instructor"],
+        }
+    rows = []
+    for name in _instructor_catalog_names():
+        href = _location(
+            page_path,
+            source,
+            kind="instructor",
+            node=None,
+            instructor=name,
+            reason=None,
+            settled=None,
+        )
+        rows.append(
+            f'<a href="{escape(href, quote=True)}">{instructor_html(name, lookup=False)}</a>'
+        )
+    add = _location(
+        page_path,
+        source,
+        kind="instructor",
+        node=None,
+        instructor=None,
+        reason=None,
+        settled=None,
+    )
+    listing = (
+        '<div class="catalog-values">' + " ".join(rows) + "</div>\n"
+        if rows
+        else '<p class="empty">No instructors yet.</p>\n'
+    )
+    return (
+        listing
+        + f'<a href="{escape(add, quote=True)}">Add instructor</a>\n'
+    )
+
+
+def _instructor_catalog_names() -> tuple[str, ...]:
+    names: dict[str, str] = {}
+
+    def add(name: str) -> None:
+        text = str(name or "").strip()
+        if text:
+            names.setdefault(text.casefold(), text)
+
+    index = _open_saved_index()
+    try:
+        if index is not None:
+            for name in index.hop_values("instructor"):
+                add(name)
+    finally:
+        if index is not None:
+            index.close()
+    for name in remembered_instructors():
+        add(name)
+    return tuple(sorted(names.values(), key=str.casefold))
+
+
+def _open_saved_index():
+    path = extracted_index_path()
+    if path is None or not Path(path).is_file():
+        return None
+    return ExtractedIndex.open(path)
+
+
 def _catalog_kind(store, fields) -> str:
     requested = _text(fields, "kind")
-    if requested in CATALOG_HOP_FIELDS or requested in _FIXED_KIND_VALUES:
+    if (
+        requested in CATALOG_HOP_FIELDS
+        or requested in _FIXED_KIND_VALUES
+        or requested == "instructor"
+    ):
         return requested
     node = store.enrichment_node(_text(fields, "node"))
     if node is not None and node.kind in CATALOG_HOP_FIELDS:

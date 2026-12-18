@@ -14,7 +14,6 @@ from coach_app.extracted_index import ExtractedIndex
 from coach_app.settings import set_extracted_index_path, set_transcript_folder, set_video_root
 from tests.test_accept_technique import (
     _SittingPage,
-    _corpus_form,
     _posted,
     _sitting_form,
 )
@@ -161,7 +160,7 @@ def test_unreviewed_curate_row_accepts_in_place_and_a_concept_is_not_bounced(tmp
         window = accepted.split('class="detail-window', 1)[1].split(">", 1)[0]
         assert "is-settled" in window
         assert "is-open" not in window
-        assert "Update the corpus JSON file for this chapter?" in accepted
+        assert "Update the corpus JSON file for this chapter?" not in accepted
         assert "Save placement" in accepted
         assert 'role="dialog"' in accepted
 
@@ -267,8 +266,13 @@ def test_update_corpus_writes_steps_to_the_transcript_folder_not_the_video_root(
         )
         held = json.loads(corpus.read_text(encoding="utf-8"))
         assert held["chapters"][0]["techniques"][0]["technique_steps"] == PACKED
-        assert "Update the corpus JSON file for this chapter?" in asked
-        _posted(base, _corpus_form(asked), action="write_corpus")
+        assert "Update the corpus JSON file for this chapter?" not in asked
+        _posted(
+            base,
+            _sitting_form(asked),
+            technique_steps=presented,
+            action="update_corpus",
+        )
     written = json.loads(corpus.read_text(encoding="utf-8"))
     assert written["chapters"][0]["techniques"][0]["technique_steps"] == presented
     assert json.loads(decoy.read_text(encoding="utf-8")) == {}

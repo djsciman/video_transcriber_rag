@@ -136,19 +136,25 @@ def post_accept(
         if action == "save":
             for item in rows:
                 index.save(item, _edits(item, fields, baseline=rows[0]))
-            return _ask_corpus(words, rows, fields, find=find, then="stay")
+            return _sitting_path(words, rows, fields, find=find, settled="1")
         if action == "save_and_accept":
             for item in rows:
                 index.save_and_accept(item, _edits(item, fields, baseline=rows[0]))
-            return _ask_corpus(words, rows, fields, find=find, then="leave")
-        if action in {"write_corpus", "skip_corpus"}:
-            if action == "write_corpus":
-                root = _corpus_root()
-                for item in rows:
-                    index.save(item, {}, write_back_corpus=True, corpus_root=root)
+            return _sitting_path(words, rows, fields, find=find, settled="1")
+        if action in {"update_corpus", "write_corpus"}:
+            root = _corpus_root()
+            for item in rows:
+                index.save(
+                    item,
+                    _edits(item, fields, baseline=rows[0]),
+                    write_back_corpus=True,
+                    corpus_root=root,
+                )
+            return _sitting_path(words, rows, fields, find=find, settled="1")
+        if action == "skip_corpus":
             if _text(fields, "then") == "leave":
                 return _leave_queue(queue_back, row=row, hint=True)
-            return _sitting_path(words, rows, fields, find=find)
+            return _sitting_path(words, rows, fields, find=find, settled="1")
         return _leave_queue(queue_back, row=row)
     finally:
         if index is not None:
@@ -204,16 +210,18 @@ def _window(
         f"{_next_step()}"
         f"{body}"
         f"{hidden}"
-        '<button type="submit" name="action" value="save">Save</button>\n'
-        '<button type="submit" name="action" value="save_and_accept">'
-        "Save and Accept</button>\n"
+        '<p id="sitting-status" class="save-status"></p>\n'
+        f"{_stay_button('save', 'Save')}"
+        f"{_stay_button('save_and_accept', 'Save and Accept')}"
+        f"{_stay_button('update_corpus', 'Update Corpus')}"
         "</div>\n"
         f"{player}"
         "</form>\n"
     )
-    if _text(fields, "corpus") == "ask":
-        form += corpus_prompt("/accept", hidden, _text(fields, "then") or "stay")
-    state = "is-open wide" if 'class="sitting-player"' in player else "is-open"
+    settled = _text(fields, "settled") == "1"
+    state = "is-settled" if settled else "is-open"
+    if 'class="sitting-player"' in player:
+        state += " wide"
     return render_template("catalog_window.html", state=state, body=form)
 
 
@@ -443,6 +451,22 @@ def _hop_options(index, fields) -> tuple[str, ...]:
     return tuple(chips)
 
 
+def _selected_first(values: list[str], chosen: list[str]) -> list[str]:
+    by_key: dict[str, str] = {}
+    for value in values:
+        by_key.setdefault(value.rstrip("*"), value)
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for value in chosen:
+        key = value.rstrip("*")
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        ordered.append(by_key.get(key, value))
+    rest = [value for value in values if value.rstrip("*") not in seen]
+    return ordered + rest
+
+
 def _chips(rows, field: str) -> list[str]:
     found: dict[str, str] = {}
     attr = "video_file" if field == "volume" else field
@@ -629,7 +653,16 @@ def _ask_corpus(words: str, rows, fields, *, find: str, then: str) -> str:
     return _sitting_path(words, rows, fields, find=find, corpus="ask", then=then)
 
 
-def _sitting_path(words: str, rows, fields=None, *, find: str = "", corpus: str = "", then: str = "") -> str:
+def _sitting_path(
+    words: str,
+    rows,
+    fields=None,
+    *,
+    find: str = "",
+    corpus: str = "",
+    then: str = "",
+    settled: str = "",
+) -> str:
     if not isinstance(rows, (list, tuple)):
         rows = (rows,)
     source = fields or {}
@@ -655,7 +688,18 @@ def _sitting_path(words: str, rows, fields=None, *, find: str = "", corpus: str 
         pairs.append(("corpus", corpus))
     if then:
         pairs.append(("then", then))
+    if settled:
+        pairs.append(("settled", settled))
     return "/accept?" + urlencode(pairs)
+
+
+def _stay_button(action: str, label: str) -> str:
+    return (
+        f'<button type="submit" name="action" value="{html.escape(action, quote=True)}" '
+        'hx-post="/accept" hx-target="#sitting-status" hx-swap="outerHTML" '
+        'hx-push-url="false">'
+        f"{html.escape(label)}</button>\n"
+    )
 
 
 def step_note(shown: str, stored: str) -> str:
@@ -960,11 +1004,17 @@ def hop_browse_markup(
         if name in HOP_WALK_FILTERS
     }
     band = rows or ()
+    wide = {name: values for name, values in walk.items() if name != open_name}
+    chosen = list(selected.get(open_name) or [])
+    # A non-empty band is already narrowed by the keyword search. An empty band
+    # is the whole catalog. Either way, the open hop's own selection stays out
+    # of this list so the other values remain.
     if index is not None and not band:
-        remaining = list(index.hop_values(open_name, **walk))
+        remaining = list(index.hop_values(open_name, **wide))
         field_counts = index.hop_value_counts(
             (name for name, _label, _long in choices), **walk
         )
+        field_counts[open_name] = index.hop_value_counts((open_name,), **wide)[open_name]
     else:
         remaining = _chips(band, open_name)
         field_counts = {
@@ -977,10 +1027,17 @@ def hop_browse_markup(
             for item in remaining
             if needle in item.casefold() or needle in item.rstrip("*").casefold()
         ]
+    remaining = _selected_first(remaining, chosen)
     remaining_total = len(remaining)
     remaining = remaining[:20] if long else remaining[:40]
+    picked = {value.rstrip("*") for value in chosen}
     remaining = [
-        {"value": value, "html": value_html(open_name, value)} for value in remaining
+        {
+            "value": value,
+            "html": value_html(open_name, value),
+            "selected": value.rstrip("*") in picked,
+        }
+        for value in remaining
     ]
     field_views = [
         {
@@ -1012,7 +1069,29 @@ def hop_browse_markup(
 def _hop_browse(index, fields, rows) -> str:
     # words/find/kind/unreviewed/advanced already live on the outer find panel.
     # Re-emitting them here duplicates query params on every Find submit.
-    return hop_browse_markup(index, fields, rows, extra_hiddens=[])
+    # The open hop's own filter is left out of this list so its other values stay.
+    catalog = rows
+    if index is not None:
+        selected = _queue_hop_filters(fields)
+        open_name = _last(fields, "hop")
+        names = {name for name, _label, _long in ADVANCED_SEARCH_HOPS}
+        if open_name not in names:
+            open_name = ADVANCED_SEARCH_HOPS[0][0]
+        if open_name in selected:
+            narrowed = {
+                key: values for key, values in selected.items() if key != open_name
+            }
+            catalog = _matching_rows(
+                index,
+                _text(fields, "words"),
+                _text(fields, "find"),
+                _kind(fields),
+                narrowed,
+                fields,
+            )
+            if _text(fields, "unreviewed") == "1":
+                catalog = tuple(row for row in catalog if row.status == "unreviewed")
+    return hop_browse_markup(index, fields, catalog, extra_hiddens=[])
 
 
 def _identity_query(words: str, row, *, find: str = "") -> dict[str, str]:

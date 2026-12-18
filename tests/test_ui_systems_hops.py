@@ -262,7 +262,9 @@ def test_system_save_and_hop_rename_use_the_store_and_the_index(tmp_path):
         assert 'data-return="/build?phase=finder"' in build_systems
         curate_catalog = _get(base + "/curate?editor=catalog&node=closed-guard")
         _assert_window(curate_catalog, "curate-queue")
-        assert "<h2 id=\"sitting-title\">Hop catalog</h2>" in curate_catalog
+        assert "<h2 id=\"sitting-title\">Closed guard</h2>" in curate_catalog
+        dialog = curate_catalog.split('class="detail-window', 1)[1]
+        assert "catalog-values" not in dialog
 
         missing = _post_form(
             base,
@@ -401,9 +403,11 @@ def test_system_save_and_hop_rename_use_the_store_and_the_index(tmp_path):
         _assert_window(catalog, "job-sheet")
         assert 'aria-label="Occupancy"' not in catalog
         assert 'aria-label="Ruleset"' not in catalog
-        assert "kind=occupancy" in catalog
-        assert "kind=ruleset" in catalog
-        assert 'value="Closed guard"' in catalog
+        dialog = catalog.split('class="detail-window', 1)[1]
+        assert "kind=occupancy" not in dialog
+        assert "kind=ruleset" not in dialog
+        assert "catalog-values" not in dialog
+        assert 'value="Closed guard"' in dialog
         occupancy = _get(
             base
             + "/build?"

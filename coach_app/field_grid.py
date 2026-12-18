@@ -25,6 +25,21 @@ ADVANCED_SEARCH_HOPS = TECHNIQUE_GRID + (
 HOP_OR = " OR "
 
 
+def drop_repeated(values: list[str]) -> list[str]:
+    """A value sent twice is a click on a value that was already selected."""
+    counts: dict[str, int] = {}
+    order: list[str] = []
+    for item in values:
+        if not isinstance(item, str) or item not in counts:
+            if isinstance(item, str):
+                order.append(item)
+                counts[item] = 0
+            else:
+                continue
+        counts[item] += 1
+    return [item for item in order if counts[item] % 2 == 1]
+
+
 def join_hop_values(values: list[str]) -> str:
     cleaned: list[str] = []
     for item in values:

@@ -10,7 +10,6 @@ from coach_app.settings import set_extracted_index_path, set_video_root
 from tests.test_accept_technique import (
     IDENTIFIER_SHAPE,
     _SittingPage,
-    _corpus_form,
     _posted,
 )
 from tests.test_coach_app_shell import _Page, _get, edit_url
@@ -95,10 +94,11 @@ def test_accept_concept_writes_back_or_leaves_the_corpus_slot(tmp_path, monkeypa
         assert ">Add technique<" not in opened
         assert ">Add concept<" not in opened
         asked = _posted(base, form, action="save_and_accept")
-        assert "Update the corpus JSON file for this chapter?" in asked
+        assert "Update the corpus JSON file for this chapter?" not in asked
+        assert ">Update Corpus<" in asked
         untouched = json.loads(corpus.read_text(encoding="utf-8"))
         assert untouched["chapters"][0]["concepts"][0] == HOOKS
-        _posted(base, _corpus_form(asked), action="write_corpus")
+        _posted(base, _concept_form(asked), action="update_corpus")
         written = _rows(location)
         accepted = next(row for row in written if row.concept == HOOKS)
         assert accepted.status == "reviewed"

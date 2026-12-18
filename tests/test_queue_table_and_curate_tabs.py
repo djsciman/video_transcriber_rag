@@ -189,7 +189,8 @@ def test_curate_systems_and_hop_catalog_tabs_stay_in_place(tmp_path):
             base + "/curate?editor=catalog&node=closed-guard&return_to=/curate?section=catalog"
         )
         assert 'role="dialog"' in rename
-        assert "<h2 id=\"sitting-title\">Hop catalog</h2>" in rename
+        assert "<h2 id=\"sitting-title\">Closed guard</h2>" in rename
+        assert "catalog-values" not in rename.split('class="detail-window', 1)[1]
         assert 'aria-label="Occupancy"' not in rename
         assert 'aria-label="Ruleset"' not in rename
         occupancy = _get(

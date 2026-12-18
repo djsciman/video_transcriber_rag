@@ -301,6 +301,32 @@ ul.queue.rows,
 .avatar-h7 { background: #27272a; }
 .mark-icon { width: 16px; height: 16px; vertical-align: -3px; }
 .mark-icon path { fill: currentColor; }
+.icon-card {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 0.25rem;
+  border-radius: 4px;
+  vertical-align: -5px;
+  color: #f4f4f5;
+  flex: 0 0 22px;
+}
+.icon-card .mark-icon { vertical-align: 0; }
+.icon-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.6rem 0;
+  padding: 0;
+  border: 0;
+}
+.icon-picker legend { width: 100%; }
+.icon-choice { display: inline-flex; align-items: center; gap: 0.25rem; }
+.more-icons { width: 100%; }
+.more-icons summary { cursor: pointer; margin: 0.15rem 0; }
+.more-icons .icon-picker { margin-top: 0.35rem; }
 .mark-menu { position: relative; display: block; }
 .mark-face {
   display: flex;
@@ -487,6 +513,14 @@ ul.queue.rows,
   flex-direction: column;
   gap: 0.65rem;
 }
+.catalog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.catalog-head h2 { margin: 0; }
+.catalog-add { margin-left: auto; }
 .catalog-home .catalog-values,
 .systems-home .system-list {
   display: flex;
@@ -573,9 +607,15 @@ ul.queue.rows,
   gap: 0.15rem;
 }
 .hop-values button { text-align: left; padding: 0.32rem 0.5rem; width: 100%; }
+.hop-values button[aria-pressed="true"] {
+  background: var(--inner-bg);
+  color: var(--inner-ink);
+}
+.save-status { margin: 0.35rem 0; min-height: 1.2rem; }
 @media (max-width: 900px) {
   .hop-acc { grid-template-columns: 1fr; }
 }
+header { position: relative; z-index: 5; }
 header h1 {
   font-family: var(--sans);
   font-weight: 600;
@@ -607,12 +647,12 @@ dialog.corpus-prompt {
 dialog.corpus-prompt p { margin: 0 0 0.75rem; }
 dialog.corpus-prompt form { display: flex; gap: 0.5rem; }
 .detail-window {
-  position: absolute;
-  top: 0;
+  position: fixed;
+  top: 6rem;
   right: 0;
   bottom: 0;
   width: min(36rem, 100%);
-  z-index: 2;
+  z-index: 4;
   background: var(--surface);
   border-left: 1px solid var(--line);
   padding: 1rem 1.1rem;

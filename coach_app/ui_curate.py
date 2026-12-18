@@ -32,7 +32,6 @@ from coach_app.ui_accept import (
     _player_pane,
     _shown_steps,
     _siblings,
-    corpus_prompt,
     hop_browse_markup,
     opener_id,
     step_note,
@@ -604,7 +603,7 @@ _QUEUE_FILTERS = (
 )
 
 
-def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
+def render_technique_queue(app, fields: dict[str, list[str]], *, partial=None) -> str:
     explicit = _text(fields, "editor")
     if explicit not in {"systems", "catalog"}:
         explicit = ""
@@ -625,7 +624,8 @@ def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
             )
             if authored is not None:
                 break
-    partial = request.headers.get("HX-Request", "").lower() == "true"
+    if partial is None:
+        partial = request.headers.get("HX-Request", "").lower() == "true"
     index = _open_index(app)
     try:
         rows = _matching_rows(index, fields) if index is not None else ()
@@ -638,7 +638,7 @@ def render_technique_queue(app, fields: dict[str, list[str]]) -> str:
         browse = hop_browse_markup(
             index,
             fields,
-            rows if _text(fields, "find") else (),
+            _browse_rows(index, fields, rows),
             extra_hiddens=[],
             hop_filters=_selected_hops(fields),
         )
@@ -745,33 +745,26 @@ def post_technique_queue(app, fields: dict[str, list[str]]) -> str:
         if index is None or row is None:
             return _query(fields, curated=None, **_cleared_identity())
         if action == "save":
-            wrote = False
             for item in rows:
                 if item.status != "reviewed":
                     index.save(item, _edits(item, fields, baseline=rows[0]))
-                    wrote = True
-            if not wrote:
-                return _focus_row(fields, row, settled=True)
-            return _focus_row(
-                fields, row, settled=False, corpus="ask", then="stay", rows=rows
-            )
+            return _focus_row(fields, row, settled=True, rows=rows)
         if action == "save_and_accept":
-            wrote = False
             for item in rows:
-                if item.status == "reviewed":
-                    continue
-                index.save_and_accept(item, _edits(item, fields, baseline=rows[0]))
-                wrote = True
-            if not wrote:
-                return _focus_row(fields, row, settled=True)
-            return _focus_row(
-                fields, row, settled=True, corpus="ask", then="settle", rows=rows
-            )
-        if action in {"write_corpus", "skip_corpus"}:
-            if action == "write_corpus":
-                root = _corpus_root()
-                for item in rows:
-                    index.save(item, {}, write_back_corpus=True, corpus_root=root)
+                if item.status != "reviewed":
+                    index.save_and_accept(item, _edits(item, fields, baseline=rows[0]))
+            return _focus_row(fields, row, settled=True, rows=rows)
+        if action in {"update_corpus", "write_corpus"}:
+            root = _corpus_root()
+            for item in rows:
+                index.save(
+                    item,
+                    _edits(item, fields, baseline=rows[0]),
+                    write_back_corpus=True,
+                    corpus_root=root,
+                )
+            return _focus_row(fields, row, settled=True, rows=rows)
+        if action == "skip_corpus":
             settle = _text(fields, "then") == "settle"
             return _focus_row(fields, row, settled=settle, rows=rows)
         if action == "save_placement":
@@ -1025,6 +1018,21 @@ def _advanced(fields, browse) -> str:
     )
 
 
+def _browse_rows(index, fields, rows):
+    """Rows for the open hop list. Its own selected value does not hide the others."""
+    if not _text(fields, "find"):
+        return ()
+    selected = _selected_hops(fields)
+    open_name = _text(fields, "hop")
+    names = {name for name, _label, _long in ADVANCED_SEARCH_HOPS}
+    if open_name not in names:
+        open_name = ADVANCED_SEARCH_HOPS[0][0]
+    if index is None or open_name not in selected:
+        return rows
+    wider = {key: list(values) for key, values in fields.items() if key != open_name}
+    return _matching_rows(index, wider)
+
+
 def _selected_hops(fields) -> dict[str, list[str]]:
     filters: dict[str, list[str]] = {}
     for key, _label, _long in ADVANCED_SEARCH_HOPS:
@@ -1113,9 +1121,6 @@ def _window(app, fields, rows) -> str:
             "</form>\n"
         )
     state, body = _with_player(state, body, app, rows)
-    if _text(fields, "corpus") == "ask":
-        hidden = _hiddens(fields, _FILTERS + _IDENTITY)
-        body += corpus_prompt("/curate", hidden + "\n", _text(fields, "then") or "stay")
     return render_template("catalog_window.html", state=state, body=body)
 
 
@@ -1173,9 +1178,22 @@ def _accept_form(app, fields, rows) -> str:
         '<p class="next-step">Accept this row here, then Curate.</p>\n'
         f"{field}\n"
         f"{hidden}\n"
-        '<button type="submit" name="action" value="save">Save</button>\n'
-        '<button type="submit" name="action" value="save_and_accept">Save and Accept</button>\n'
+        '<p id="sitting-status" class="save-status"></p>\n'
+        f"{_window_button('save', 'Save')}"
+        f"{_window_button('save_and_accept', 'Save and Accept', swap_window=True)}"
+        f"{_window_button('update_corpus', 'Update Corpus')}"
         "</form>\n"
+    )
+
+
+def _window_button(action: str, label: str, *, swap_window: bool = False) -> str:
+    target = "closest .detail-window" if swap_window else "#sitting-status"
+    swap = "innerHTML" if swap_window else "outerHTML"
+    return (
+        f'<button type="submit" name="action" value="{escape(action, quote=True)}" '
+        'hx-post="/curate" '
+        f'hx-target="{target}" hx-swap="{swap}" hx-push-url="false">'
+        f"{escape(label)}</button>\n"
     )
 
 

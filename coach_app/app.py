@@ -9,6 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
+from urllib.parse import parse_qs, urlparse
+
 from flask import Flask, abort, g, redirect, render_template, request, send_file
 from werkzeug.serving import make_server
 
@@ -144,7 +146,13 @@ def _optional(value: str) -> str | None:
 
 def _invoke(fn, app: "CoachApp", fields: dict[str, list[str]]):
     args = []
-    for name in inspect.signature(fn).parameters:
+    for name, param in inspect.signature(fn).parameters.items():
+        if param.kind in {
+            inspect.Parameter.KEYWORD_ONLY,
+            inspect.Parameter.VAR_KEYWORD,
+            inspect.Parameter.VAR_POSITIONAL,
+        }:
+            continue
         if name == "app":
             args.append(app)
         elif name == "store":
@@ -246,8 +254,16 @@ class CoachApp:
             self._thread = None
 
     def wait(self) -> None:
-        if self._thread is not None:
-            self._thread.join()
+        """Block until the server thread ends.
+
+        Join in short steps. On Windows a join with no timeout does not
+        notice Ctrl+C, so the process would keep serving.
+        """
+        thread = self._thread
+        if thread is None:
+            return
+        while thread.is_alive():
+            thread.join(timeout=0.2)
 
     def __enter__(self) -> CoachApp:
         return self.start()
@@ -301,14 +317,99 @@ def _flask_app(coach: CoachApp) -> Flask:
             if screen is None or screen.post is None:
                 return "Not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
             fields = {key: request.form.getlist(key) for key in request.form}
+            _drop_repeated_hops(fields)
+            g.instructor_upload = _thumbnail_bytes()
             location = _invoke(screen.post, coach, fields)
+            stayed = _window_stay(coach, fields, location)
+            if stayed is not None:
+                return stayed
             return redirect(location, code=303)
         if screen is None or screen.get is None:
             return "Not found", 404, {"Content-Type": "text/plain; charset=utf-8"}
         fields = {key: request.args.getlist(key) for key in request.args}
+        _drop_repeated_hops(fields)
         return _call_get(screen, coach, fields)
 
     return flask_app
+
+
+_WINDOW_STAY = {"save", "save_and_accept", "update_corpus", "write_corpus"}
+
+
+def _drop_repeated_hops(fields: dict[str, list[str]]) -> None:
+    from coach_app.field_grid import ADVANCED_SEARCH_HOPS, drop_repeated
+
+    for name, _label, _long in ADVANCED_SEARCH_HOPS:
+        if name in fields:
+            fields[name] = drop_repeated(list(fields.get(name) or []))
+
+
+def _window_stay(coach: CoachApp, fields: dict[str, list[str]], location: str):
+    """Save buttons replace a status line. The sliding window itself stays put."""
+    if request.headers.get("HX-Request", "").lower() != "true":
+        return None
+    action = (fields.get("action") or [""])[0]
+    if action not in _WINDOW_STAY or not isinstance(location, str):
+        return None
+    if not location.startswith("/") or location.startswith("//"):
+        return None
+    if action == "save_and_accept" and request.path == "/curate":
+        return _aside_inner(_render_location(coach, location))
+    message = {
+        "save": "Saved.",
+        "save_and_accept": "Saved and accepted.",
+        "update_corpus": "Corpus updated.",
+        "write_corpus": "Corpus updated.",
+    }[action]
+    return (
+        f'<p id="sitting-status" class="save-status">{message}</p>',
+        200,
+        {"Content-Type": "text/html; charset=utf-8"},
+    )
+
+
+def _render_location(coach: CoachApp, location: str) -> str:
+    parsed = urlparse(location.split("#", 1)[0])
+    query = {
+        key: values
+        for key, values in parse_qs(parsed.query, keep_blank_values=True).items()
+    }
+    path = parsed.path or "/"
+    if path in {"/", "/accept"}:
+        from coach_app.ui_accept import accept_body
+
+        body = accept_body(
+            query,
+            embedder=coach.embedder,
+            chat=coach.chat,
+            store=coach.store,
+            partial=False,
+        )
+        return render_shell(title="Accept", current="accept", body=body)
+    if path == "/curate":
+        from coach_app.ui_curate import render_technique_queue
+
+        return render_technique_queue(coach, query, partial=False)
+    return ""
+
+
+def _aside_inner(markup: str) -> str:
+    marker = '<aside class="detail-window'
+    start = markup.find(marker)
+    if start < 0:
+        return markup
+    open_end = markup.find(">", start)
+    close = markup.rfind("</aside>")
+    if open_end < 0 or close < open_end:
+        return markup
+    return markup[open_end + 1 : close]
+
+
+def _thumbnail_bytes() -> bytes | None:
+    photo = request.files.get("thumbnail") if request.files else None
+    if photo is None or not (photo.filename or "").strip():
+        return None
+    return photo.read(2_000_001)
 
 
 def _media_path(video_file: str, folder: str) -> Path | None:

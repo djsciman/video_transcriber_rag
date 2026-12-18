@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import pickle
 import re
-from dataclasses import dataclass, fields, replace
+from dataclasses import MISSING, dataclass, fields, replace
 from pathlib import Path
 
 from coach_app.citations import (
@@ -153,6 +153,8 @@ class EnrichmentNode:
     aliases: tuple[str, ...] = ()
     cross_refs: tuple[str, ...] = ()
     members: tuple[str, ...] = ()
+    mark_icon: str = ""
+    mark_color: str = ""
 
 
 @dataclass(frozen=True)
@@ -725,6 +727,15 @@ class CuratedStore:
         self._persist()
         return renamed
 
+    def set_enrichment_mark(
+        self, node_id: str, icon: str, color: str
+    ) -> EnrichmentNode:
+        node = self._enrichment_nodes[node_id]
+        marked = replace(node, mark_icon=icon, mark_color=color)
+        self._enrichment_nodes[node_id] = marked
+        self._persist()
+        return marked
+
     def move_enrichment_node(
         self,
         node_id: str,
@@ -947,7 +958,10 @@ class CuratedStore:
         self._topics = payload.get("topics", {})
         self._other_ruleset = payload.get("other_ruleset", {})
         self._set_asides = payload.get("set_asides", {})
-        self._enrichment_nodes = payload.get("enrichment_nodes", {})
+        self._enrichment_nodes = {
+            key: _stored_node(value)
+            for key, value in payload.get("enrichment_nodes", {}).items()
+        }
         self._units = payload.get("units", {})
         self._classes = payload.get("classes", {})
         self._lessons = payload.get("lessons", {})
@@ -1002,3 +1016,14 @@ class CuratedStore:
         if end:
             return end.kind
         return "position"
+
+
+def _stored_node(node: EnrichmentNode) -> EnrichmentNode:
+    """Fill mark fields on a catalog node saved before those fields existed."""
+    payload = {}
+    for item in fields(EnrichmentNode):
+        if hasattr(node, item.name):
+            payload[item.name] = getattr(node, item.name)
+        elif item.default is not MISSING:
+            payload[item.name] = item.default
+    return EnrichmentNode(**payload)
