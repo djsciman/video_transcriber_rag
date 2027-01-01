@@ -389,18 +389,14 @@ def build_parser() -> argparse.ArgumentParser:
             "corpus is not written."
         )
     )
-    parser.add_argument("--corpus", type=Path, default=None, help="Live transcript corpus root.")
+    from .cli_args import add_shared_arguments
+
+    add_shared_arguments(parser)
     parser.add_argument(
         "--out",
         type=Path,
-        required=True,
-        help="Scratch directory for per-provider copies and the comparison report.",
-    )
-    parser.add_argument(
-        "--library",
-        type=Path,
         default=None,
-        help="Optional video library root (tvshow.nfo instructor names).",
+        help="Alias of --output. Scratch directory for copies and the comparison report.",
     )
     parser.add_argument(
         "--volume",
@@ -430,17 +426,6 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--provider",
-        choices=sorted(LLM_PROVIDERS),
-        default=None,
-        help="Single vendor for --methods. Default: xai.",
-    )
-    parser.add_argument(
-        "--model",
-        default=None,
-        help="Single model id for --methods. Env: BJJ_LLM_MODEL.",
-    )
-    parser.add_argument(
         "--max-chapters",
         type=int,
         default=None,
@@ -448,11 +433,6 @@ def build_parser() -> argparse.ArgumentParser:
             "Chapter budget per volume, per provider or method. "
             "Staged spends two Completer calls per chapter."
         ),
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Print the sample and which API keys are set; do not copy or call.",
     )
     parser.add_argument(
         "--from-existing",
@@ -484,7 +464,14 @@ def _parse_csv_names(raw: str, allowed, flag: str) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    from .cli_args import note_dry_run_wins, note_ignored, reject_different_paths, writing
+
+    raw = list(sys.argv[1:] if argv is None else argv)
+    args = build_parser().parse_args(raw)
+    note_ignored("compare-llm", raw)
+    note_dry_run_wins(args)
+    reject_different_paths(args.output, args.out, "--output", "--out")
+    out = args.output or args.out
     try:
         rels = load_volume_list(args.volumes, args.volumes_file)
         if args.methods and args.providers != DEFAULT_PROVIDERS:
@@ -503,14 +490,17 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(exc.code + "\n")
             return 2
         raise
+    if out is None:
+        sys.stderr.write("error: --output (or --out) is required\n")
+        return 2
     if args.from_existing:
-        return refresh_from_existing(args.out, providers=providers, methods=methods)
+        return refresh_from_existing(out, providers=providers, methods=methods)
     if args.corpus is None:
         sys.stderr.write("error: --corpus is required unless --from-existing\n")
         return 2
     return run(
         args.corpus,
-        args.out,
+        out,
         rels,
         library=args.library,
         providers=providers,
@@ -518,7 +508,7 @@ def main(argv: list[str] | None = None) -> int:
         provider=args.provider or DEFAULT_LLM_PROVIDER,
         model=args.model,
         max_chapters=args.max_chapters,
-        dry_run=args.dry_run,
+        dry_run=not writing("compare-llm", args),
     )
 
 

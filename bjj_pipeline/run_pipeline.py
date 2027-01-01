@@ -1,17 +1,18 @@
-"""One command that sequences match, organize, detect, transcribe, and prepare."""
+"""One command that sequences match, organize, chapters, transcribe, and prepare."""
 
 from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sys
 from pathlib import Path
 from typing import Callable, Sequence, TextIO
 
 from .match_bjjfanatics import collect_folders
 
-DEFAULT_STAGES = ("match", "organize", "detect", "transcribe", "prepare")
-STAGE_CHOICES = ("match", "organize", "detect", "transcribe", "prepare", "embed")
+DEFAULT_STAGES = ("match", "organize", "chapters", "transcribe", "prepare")
+STAGE_CHOICES = ("match", "organize", "chapters", "detect", "transcribe", "prepare", "embed")
 
 MatchFn = Callable[[Path], str]
 OrganizeFn = Callable[..., int]
@@ -73,8 +74,12 @@ def _default_prepare(
     *,
     llm: bool = False,
     force: bool = False,
+    provider: str | None = None,
+    model: str | None = None,
+    method: str | None = None,
 ) -> int:
     from .prepare import (
+        DEFAULT_LLM_METHOD,
         _cleanup_spec,
         _extract_spec,
         make_completer,
@@ -88,12 +93,25 @@ def _default_prepare(
             video_library_root,
             force=force,
         )
+    staged = (method or DEFAULT_LLM_METHOD) == "staged"
+    if staged:
+        return prepare_volume(
+            json_path,
+            corpus_root,
+            video_library_root,
+            cleaner=make_completer(
+                provider, model, spec=_cleanup_spec(), reasoning_effort="low"
+            ),
+            extractor=make_completer(
+                provider, model, spec=_extract_spec(), reasoning_effort="medium"
+            ),
+            force=force,
+        )
     return prepare_volume(
         json_path,
         corpus_root,
         video_library_root,
-        cleaner=make_completer(spec=_cleanup_spec(), reasoning_effort="low"),
-        extractor=make_completer(spec=_extract_spec(), reasoning_effort="medium"),
+        completer=make_completer(provider, model),
         force=force,
     )
 
@@ -168,14 +186,102 @@ def _csv_url(rows: dict[str, str], folder: Path) -> str:
 
 
 def _forced(stage: str, force: bool, force_stage: str | None) -> bool:
-    return force or force_stage == stage
+    canon = "chapters" if force_stage == "detect" else force_stage
+    return force or canon == stage
 
 
 def _selected_stages(stages: Sequence[str] | None, embed: bool) -> list[str]:
-    chosen = list(stages) if stages is not None else list(DEFAULT_STAGES)
+    if stages is None:
+        chosen = list(DEFAULT_STAGES)
+    else:
+        chosen = []
+        for stage in stages:
+            canon = "chapters" if stage == "detect" else stage
+            if canon not in chosen:
+                chosen.append(canon)
     if embed and "embed" not in chosen:
         chosen.append("embed")
     return chosen
+
+
+_BLOCKING_SKIPS = frozenset(
+    {
+        "chapters failed",
+        "no chapters",
+        "transcribe failed",
+        "no transcript",
+        "prepare failed",
+        "no concepts",
+    }
+)
+
+
+def _library_is_one_show(folder: Path) -> bool:
+    from .organizer.naming import season_folder_number
+
+    if (folder / "tvshow.nfo").is_file():
+        return True
+    try:
+        children = list(folder.iterdir())
+    except OSError:
+        return False
+    if any(child.is_dir() and season_folder_number(child.name) is not None for child in children):
+        return True
+    videos = [child for child in children if child.suffix.lower() in {".mp4", ".mkv", ".webm", ".mov"}]
+    dirs = [child for child in children if child.is_dir()]
+    return bool(videos) and not dirs
+
+
+def _in_season_folder(video: Path) -> bool:
+    from .organizer.naming import season_folder_number
+
+    return season_folder_number(video.parent.name) is not None
+
+
+def _json_video_file(path: Path) -> str:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    value = payload.get("video_file")
+    return value if isinstance(value, str) else ""
+
+
+def _video_indexed(index_path: Path, video_file: str) -> bool:
+    import sqlite3
+
+    if not video_file or not index_path.is_file():
+        return False
+    uri = index_path.resolve().as_posix()
+    try:
+        conn = sqlite3.connect(f"file:{uri}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return False
+    try:
+        row = conn.execute(
+            "SELECT 1 FROM extract WHERE video_file = ? LIMIT 1",
+            (video_file,),
+        ).fetchone()
+    except sqlite3.Error:
+        return False
+    finally:
+        conn.close()
+    return row is not None
+
+
+def _upsert_volume(json_path: Path, corpus: Path, index_path: Path) -> None:
+    from coach_app.extracted_index import ExtractedIndex
+
+    from .prepare import _upsert_prepared_volume
+
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    index = ExtractedIndex.open(index_path)
+    try:
+        _upsert_prepared_volume(payload, json_path, corpus, index)
+    finally:
+        index.close()
 
 
 def _organize_done(folder: Path) -> bool:
@@ -229,6 +335,12 @@ def run(
     llm: bool = False,
     video: Path | str | None = None,
     stages: Sequence[str] | None = None,
+    urls: Sequence[str] | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    method: str | None = None,
+    extracted_index: Path | None = None,
+    do_index: bool = False,
     match: MatchFn | None = None,
     organize: OrganizeFn | None = None,
     detect: DetectFn | None = None,
@@ -241,12 +353,26 @@ def run(
 ) -> int:
     library = Path(library)
     corpus = Path(corpus)
+    if force_stage == "detect":
+        force_stage = "chapters"
+    cli_urls = [item.strip() for item in (urls or []) if item and str(item).strip()]
     matches_path = Path(matches) if matches is not None else library / "bjjfanatics_matches.csv"
     stdout = stdout if stdout is not None else sys.stdout
     stdin = stdin if stdin is not None else sys.stdin
     tty = _stream_isatty(stdin, isatty)
     match_fn = match or _default_match
-    organize_fn = organize or _default_organize
+    if organize is None:
+        def organize_fn(folder: Path, url: str | None, *, apply: bool) -> int:
+            from .organizer.errors import OrganizerError
+            from .organizer.pipeline import RuntimeOptions, run as organize_run
+
+            chosen = list(cli_urls) if cli_urls else ([url] if url else [])
+            try:
+                return organize_run(folder, chosen, RuntimeOptions(apply=apply))
+            except OrganizerError:
+                return 1
+    else:
+        organize_fn = organize
     detect_fn = detect or _default_detect
     transcribe_fn = transcribe or _default_transcribe
     if prepare is None:
@@ -261,6 +387,9 @@ def run(
                 video_library_root,
                 llm=llm,
                 force=_forced("prepare", force, force_stage),
+                provider=provider,
+                model=model,
+                method=method,
             )
     else:
         prepare_fn = prepare
@@ -287,9 +416,36 @@ def run(
             for folder in folders
             if any(path.is_relative_to(folder.resolve()) for path in wanted)
         ]
+    if cli_urls and _library_is_one_show(library):
+        folders = [library]
+    if cli_urls and len(folders) != 1:
+        sys.stderr.write(
+            "error: --url applies to one show folder. "
+            "Put product URLs in the match CSV for a library.\n"
+        )
+        return 2
+
+    def emit(status: str, stage: str, name: str, reason: str = "", *, count_fail: bool = True) -> None:
+        nonlocal failed
+        _print(stdout, status, stage, name, reason)
+        if status == "FAIL" and count_fail:
+            failed = True
+        elif apply and status == "SKIP" and reason in _BLOCKING_SKIPS:
+            failed = True
+
+    index_path = Path(extracted_index) if extracted_index else None
+    if do_index and index_path is None:
+        try:
+            from coach_app.settings import extracted_index_path
+
+            index_path = extracted_index_path()
+        except Exception:  # noqa: BLE001
+            index_path = None
+
     for folder in folders:
         key = str(folder.resolve())
-        url = _csv_url(csv_rows, folder)
+        url = cli_urls[0] if cli_urls else _csv_url(csv_rows, folder)
+        organize_status = "SKIP"
 
         if "match" in selected:
             has_url = bool(url)
@@ -315,147 +471,237 @@ def run(
             done = _organize_done(folder)
             if done and not redo:
                 _print(stdout, "SKIP", "organize", folder.name)
+                organize_status = "SKIP"
             elif not url and not tty:
                 _print(stdout, "FAIL", "organize", folder.name, "no product URL")
                 failed = True
+                organize_status = "FAIL"
             else:
                 try:
                     code = organize_fn(folder, url or None, apply=apply)
                 except Exception as exc:  # noqa: BLE001
                     _print(stdout, "FAIL", "organize", folder.name, str(exc))
                     failed = True
+                    organize_status = "FAIL"
                 else:
                     if code:
                         _print(stdout, "FAIL", "organize", folder.name)
                         failed = True
+                        organize_status = "FAIL"
                     else:
                         _print(stdout, "RUN", "organize", folder.name)
+                        organize_status = "RUN"
 
-        if "detect" in selected:
-            redo = _forced("detect", force, force_stage)
-            videos = _walk_volumes(folder, only_videos)
-            counts: dict[Path, int] = {}
-            for video in videos:
+        videos = _walk_volumes(folder, only_videos)
+        counts: dict[Path, int] = {}
+        chapter_outcome: dict[Path, tuple[str, str]] = {}
+        transcribe_outcome: dict[Path, tuple[str, str]] = {}
+        prepare_outcome: dict[Path, tuple[str, str]] = {}
+
+        if "chapters" in selected:
+            redo = _forced("chapters", force, force_stage)
+            for one in videos:
                 try:
-                    counts[video] = int(chapter_count_fn(video))
+                    counts[one] = int(chapter_count_fn(one))
                 except Exception as exc:  # noqa: BLE001
-                    _print(stdout, "FAIL", "detect", _rel(library, video), str(exc))
-                    failed = True
-            uncombined = (
-                set()
-                if force_stage == "detect"
-                else _uncombined_parents(videos, counts)
-            )
+                    emit("FAIL", "chapters", _rel(library, one), str(exc))
+                    chapter_outcome[one] = ("FAIL", "probe")
+            uncombined = set() if force_stage == "chapters" else _uncombined_parents(videos, counts)
             warned: set[Path] = set()
-            for video in videos:
-                if video not in counts:
+            for one in videos:
+                if one not in counts:
                     continue
-                label = _rel(library, video)
-                parent = video.parent
+                label = _rel(library, one)
+                parent = one.parent
                 if parent in uncombined:
                     if parent not in warned:
                         stdout.write(
-                            f"WARN  detect      {_rel(library, parent)}  "
+                            f"WARN  chapters   {_rel(library, parent)}  "
                             "(uncombined chapter files)\n"
                         )
                         warned.add(parent)
-                    _print(stdout, "SKIP", "detect", label, "uncombined chapter files")
+                    emit("SKIP", "chapters", label, "uncombined chapter files")
+                    chapter_outcome[one] = ("SKIP", "uncombined chapter files")
                     continue
-                if counts[video] > 0:
-                    _print(stdout, "SKIP", "detect", label, "container chapters")
+                if counts[one] > 0:
+                    emit("SKIP", "chapters", label, "container chapters")
+                    chapter_outcome[one] = ("SKIP", "")
                     continue
-                if _chapter_sidecar(video).is_file() and not redo:
-                    _print(stdout, "SKIP", "detect", label, "sidecar exists")
+                if _chapter_sidecar(one).is_file() and not redo:
+                    emit("SKIP", "chapters", label, "sidecar exists")
+                    chapter_outcome[one] = ("SKIP", "")
                     continue
+                after = ""
+                if organize_status == "RUN" and not _in_season_folder(one):
+                    after = "after organize"
                 if not apply:
-                    _print(stdout, "RUN", "detect", label)
+                    emit("RUN", "chapters", label, after)
+                    chapter_outcome[one] = ("RUN", after)
                     continue
                 try:
-                    code = detect_fn(video, force=redo, apply=False)
+                    code = detect_fn(one, force=redo, apply=False)
                 except Exception as exc:  # noqa: BLE001
-                    _print(stdout, "FAIL", "detect", label, str(exc))
-                    failed = True
+                    emit("FAIL", "chapters", label, str(exc))
+                    chapter_outcome[one] = ("FAIL", str(exc))
                 else:
                     if code:
-                        _print(stdout, "FAIL", "detect", label)
-                        failed = True
+                        emit("FAIL", "chapters", label)
+                        chapter_outcome[one] = ("FAIL", "")
                     else:
-                        _print(stdout, "RUN", "detect", label)
+                        emit("RUN", "chapters", label)
+                        chapter_outcome[one] = ("RUN", "")
 
         if "transcribe" in selected:
             redo = _forced("transcribe", force, force_stage)
-            for video in _walk_volumes(folder, only_videos):
-                output = _transcript_path(library, corpus, video)
+            for one in videos:
+                output = _transcript_path(library, corpus, one)
                 done = _transcript_done(output)
-                label = _rel(library, video)
-                if done and not redo and not apply:
-                    _print(stdout, "SKIP", "transcribe", label)
+                label = _rel(library, one)
+                if done and not redo:
+                    emit("SKIP", "transcribe", label)
+                    transcribe_outcome[one] = ("SKIP", "")
+                    continue
+                if one not in counts:
+                    try:
+                        counts[one] = int(chapter_count_fn(one))
+                    except Exception:  # noqa: BLE001
+                        counts[one] = 0
+                has_chapters = counts.get(one, 0) > 0 or _chapter_sidecar(one).is_file()
+                upstream = chapter_outcome.get(one)
+                forced_missing = force_stage == "transcribe"
+                upstream_ok = upstream is not None and upstream[0] == "RUN"
+                if not (forced_missing or has_chapters or upstream_ok):
+                    reason = "chapters failed" if upstream and upstream[0] == "FAIL" else "no chapters"
+                    emit("SKIP", "transcribe", label, reason)
+                    transcribe_outcome[one] = ("SKIP", reason)
                     continue
                 if not apply:
-                    _print(stdout, "RUN", "transcribe", label)
+                    reason = "" if has_chapters or forced_missing else "after chapters"
+                    emit("RUN", "transcribe", label, reason)
+                    transcribe_outcome[one] = ("RUN", reason)
                     continue
                 try:
-                    code = transcribe_fn(video, output, force=redo)
+                    code = transcribe_fn(one, output, force=redo)
                 except Exception as exc:  # noqa: BLE001
-                    _print(stdout, "FAIL", "transcribe", label, str(exc))
-                    failed = True
+                    emit("FAIL", "transcribe", label, str(exc))
+                    transcribe_outcome[one] = ("FAIL", str(exc))
                 else:
                     if code:
-                        _print(stdout, "FAIL", "transcribe", label)
-                        failed = True
-                    elif done and not redo:
-                        _print(stdout, "SKIP", "transcribe", label)
+                        emit("FAIL", "transcribe", label)
+                        transcribe_outcome[one] = ("FAIL", "")
                     else:
-                        _print(stdout, "RUN", "transcribe", label)
+                        emit("RUN", "transcribe", label)
+                        transcribe_outcome[one] = ("RUN", "")
 
         if "prepare" in selected:
             from .prepare import prepare_done, prepare_eligible
 
             redo = _forced("prepare", force, force_stage)
-            for video in _walk_volumes(folder, only_videos):
-                output = _transcript_path(library, corpus, video)
-                label = _rel(library, video)
+            for one in videos:
+                output = _transcript_path(library, corpus, one)
+                label = _rel(library, one)
                 eligible = prepare_eligible(output)
-                done = prepare_done(output, llm=llm)
-                if not eligible:
-                    _print(stdout, "SKIP", "prepare", label)
-                    continue
+                done = prepare_done(output, llm=llm) if eligible else False
+                raw_ready = _transcript_done(output)
+                upstream = transcribe_outcome.get(one)
                 if done and not redo:
-                    _print(stdout, "SKIP", "prepare", label)
+                    emit("SKIP", "prepare", label)
+                    prepare_outcome[one] = ("SKIP", "")
                     continue
+                if not eligible and not redo and not raw_ready:
+                    if not apply and upstream and upstream[0] == "RUN":
+                        emit("RUN", "prepare", label, "after transcribe")
+                        prepare_outcome[one] = ("RUN", "after transcribe")
+                        continue
+                    if force_stage == "prepare":
+                        pass
+                    elif upstream and upstream[0] == "FAIL":
+                        emit("SKIP", "prepare", label, "transcribe failed")
+                        prepare_outcome[one] = ("SKIP", "transcribe failed")
+                        continue
+                    elif not output.is_file():
+                        emit("SKIP", "prepare", label, "no transcript")
+                        prepare_outcome[one] = ("SKIP", "no transcript")
+                        continue
+                    else:
+                        emit("SKIP", "prepare", label)
+                        prepare_outcome[one] = ("SKIP", "")
+                        continue
                 if not apply:
-                    _print(stdout, "RUN", "prepare", label)
+                    reason = "" if raw_ready or redo else "after transcribe"
+                    emit("RUN", "prepare", label, reason)
+                    prepare_outcome[one] = ("RUN", reason)
                     continue
                 try:
                     code = prepare_fn(output, corpus, library)
                 except Exception as exc:  # noqa: BLE001
-                    _print(stdout, "FAIL", "prepare", label, str(exc))
-                    failed = True
+                    emit("FAIL", "prepare", label, str(exc))
+                    prepare_outcome[one] = ("FAIL", str(exc))
                 else:
                     if code:
-                        _print(stdout, "FAIL", "prepare", label, "model half")
-                        failed = True
+                        emit("FAIL", "prepare", label, "model half")
+                        prepare_outcome[one] = ("FAIL", "model half")
                     else:
-                        _print(stdout, "RUN", "prepare", label)
+                        emit("RUN", "prepare", label)
+                        prepare_outcome[one] = ("RUN", "")
+
+            if do_index and llm:
+                for one in videos:
+                    output = _transcript_path(library, corpus, one)
+                    label = _rel(library, one)
+                    if index_path is None:
+                        emit(
+                            "FAIL",
+                            "index",
+                            label,
+                            "no extracted index",
+                            count_fail=apply,
+                        )
+                        continue
+                    concepts = prepare_done(output, llm=True)
+                    upstream = prepare_outcome.get(one, ("SKIP", "no transcript"))
+                    video_file = _json_video_file(output)
+                    upserted = _video_indexed(index_path, video_file) if concepts else False
+                    if concepts and upserted and upstream[0] != "RUN":
+                        emit("SKIP", "index", label)
+                        continue
+                    if concepts and (not upserted or upstream[0] == "RUN"):
+                        if not apply:
+                            emit("RUN", "index", label)
+                            continue
+                        try:
+                            _upsert_volume(output, corpus, index_path)
+                        except Exception as exc:  # noqa: BLE001
+                            emit("FAIL", "index", label, str(exc))
+                        else:
+                            emit("RUN", "index", label)
+                        continue
+                    if upstream[0] == "RUN" and not apply:
+                        emit("RUN", "index", label, "after prepare")
+                    elif upstream[0] == "FAIL":
+                        emit("SKIP", "index", label, "prepare failed")
+                    else:
+                        emit("SKIP", "index", label, "no concepts")
 
         if "embed" in selected:
             redo = _forced("embed", force, force_stage)
-            if not apply:
-                for video in _walk_volumes(folder, only_videos):
-                    _print(stdout, "RUN", "embed", _rel(library, video))
-                continue
-            for video in _walk_volumes(folder, only_videos):
+            for one in videos:
+                label = _rel(library, one)
+                if not _chapter_sidecar(one).is_file():
+                    emit("FAIL", "embed", label, "no sidecar")
+                    continue
+                if not apply:
+                    emit("RUN", "embed", label)
+                    continue
                 try:
-                    code = detect_fn(video, force=redo, apply=True)
+                    code = detect_fn(one, force=redo, apply=True)
                 except Exception as exc:  # noqa: BLE001
-                    _print(stdout, "FAIL", "embed", _rel(library, video), str(exc))
-                    failed = True
+                    emit("FAIL", "embed", label, str(exc))
                 else:
                     if code:
-                        _print(stdout, "FAIL", "embed", _rel(library, video))
-                        failed = True
+                        emit("FAIL", "embed", label)
                     else:
-                        _print(stdout, "RUN", "embed", _rel(library, video))
+                        emit("RUN", "embed", label)
 
     return 1 if failed else 0
 
@@ -475,59 +721,53 @@ def _transcript_path(library: Path, corpus: Path, video: Path) -> Path:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Match, organize, detect, transcribe, and prepare a library of instructionals."
+        description=(
+            "Match, organize, chapters, transcribe, and prepare a library of instructionals. "
+            "detect is an alias of the chapters stage. "
+            "scan, compare-llm, and run are commands, not stages."
+        )
     )
-    parser.add_argument("--library", type=Path, required=True, help="Root of instructional folders.")
-    parser.add_argument("--corpus", type=Path, required=True, help="Root for transcript JSON.")
-    parser.add_argument(
-        "--matches",
-        type=Path,
-        default=None,
-        help="Match CSV path (default: LIBRARY/bjjfanatics_matches.csv).",
-    )
-    parser.add_argument(
-        "--apply",
-        action="store_true",
-        help="Write match, organize, detect sidecars, transcribe, and prepare. Default is a dry run.",
-    )
-    parser.add_argument("--force", action="store_true", help="Re-run every selected stage.")
-    parser.add_argument(
-        "--force-stage",
-        choices=STAGE_CHOICES,
-        default=None,
-        help="Re-run only this stage.",
-    )
-    parser.add_argument(
-        "--embed",
-        action="store_true",
-        help="Embed sidecar chapter files into volumes. Apply does not imply embed.",
-    )
-    parser.add_argument(
-        "--llm",
-        action="store_true",
-        help="During prepare, staged cleanup then extract for transcript_cleaned, concepts, suggested_tags, and techniques.",
-    )
-    parser.add_argument(
-        "--video",
-        type=Path,
-        default=None,
-        help="Limit detect, transcribe, and prepare to this video file or folder under --library.",
-    )
+    from .cli_args import add_shared_arguments
+
+    add_shared_arguments(parser)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    from .cli_args import llm_enabled, note_dry_run_wins, note_ignored, require, writing
+
+    raw = list(sys.argv[1:] if argv is None else argv)
+    args = build_parser().parse_args(raw)
+    note_ignored("run", raw)
+    note_dry_run_wins(args)
+    require(args.library is not None, "--library is required")
+    require(args.corpus is not None, "--corpus is required")
+    llm = llm_enabled("run", args)
+    index_path = args.extracted_index
+    if llm and index_path is None:
+        try:
+            from coach_app.settings import extracted_index_path
+
+            index_path = extracted_index_path()
+        except Exception:  # noqa: BLE001
+            index_path = None
     return run(
         args.library,
         args.corpus,
         matches=args.matches,
-        apply=args.apply,
+        apply=writing("run", args),
         force=args.force,
         force_stage=args.force_stage,
         embed=args.embed,
-        llm=args.llm,
+        llm=llm,
         video=args.video,
+        stages=args.stages,
+        urls=args.urls,
+        provider=args.provider,
+        model=args.model,
+        method=args.method,
+        extracted_index=index_path,
+        do_index=llm,
     )
 
 

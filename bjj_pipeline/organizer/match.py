@@ -180,6 +180,93 @@ def _contiguous(numbers: list[int]) -> bool:
     return bool(numbers) and numbers == list(range(numbers[0], numbers[-1] + 1))
 
 
+def _norm_title(text: str) -> str:
+    chars = [ch if ch.isalnum() else " " for ch in text.casefold()]
+    return " ".join("".join(chars).split())
+
+
+def _titles_agree(left: str | None, right: str | None) -> bool:
+    """True when two titles match once case and punctuation are ignored.
+
+    Download names turn slashes and colons into spaces, so a raw string
+    compare reports mismatches that are the same chapter.
+    """
+    a = _norm_title(left or "")
+    b = _norm_title(right or "")
+    return bool(a) and a == b
+
+
+def _maximum_matching(adj: dict[int, list[int]]) -> dict[int, int]:
+    """Maximum cardinality matching from left indexes to right indexes."""
+    match_right: dict[int, int] = {}
+
+    def dfs(left: int, seen: set[int]) -> bool:
+        for right in adj.get(left, ()):
+            if right in seen:
+                continue
+            seen.add(right)
+            owner = match_right.get(right)
+            if owner is None or dfs(owner, seen):
+                match_right[right] = left
+                return True
+        return False
+
+    for left in sorted(adj):
+        dfs(left, set())
+    return {left: right for right, left in match_right.items()}
+
+
+def _pair_segment_files(
+    primary: dict[tuple[int, int], ParsedVideo],
+    flat: list[tuple[int, int, Volume, Chapter]],
+) -> dict[tuple[int, int], ParsedVideo]:
+    """Pair each scraped row with one clip.
+
+    Filename numbers usually match the course table. A table that inserts a
+    chapter, or that lists a disc under a different volume number, still
+    names the lesson. Prefer a row whose title agrees with the file, and
+    keep an index pair that already agrees so a repeated title cannot steal it.
+    """
+    slots = [(v_num, c_num, chapter) for v_num, c_num, _, chapter in flat]
+    assigned: dict[tuple[int, int], ParsedVideo] = {}
+    used: set[Path] = set()
+    for v_num, c_num, chapter in slots:
+        parsed = primary.get((v_num, c_num))
+        if parsed is not None and _titles_agree(parsed.local_title, chapter.title):
+            assigned[(v_num, c_num)] = parsed
+            used.add(parsed.path)
+
+    free_files = [parsed for parsed in primary.values() if parsed.path not in used]
+    free_slots = [slot for slot in slots if (slot[0], slot[1]) not in assigned]
+    adj: dict[int, list[int]] = {}
+    for file_index, parsed in enumerate(free_files):
+        ranked: list[tuple[int, int, int]] = []
+        for slot_index, (v_num, c_num, chapter) in enumerate(free_slots):
+            if not _titles_agree(parsed.local_title, chapter.title):
+                continue
+            same_volume = 0 if parsed.volume_number == v_num else 1
+            distance = abs((parsed.chapter_number or 0) - c_num)
+            ranked.append((same_volume, distance, slot_index))
+        ranked.sort()
+        if ranked:
+            adj[file_index] = [slot_index for _, _, slot_index in ranked]
+    for file_index, slot_index in _maximum_matching(adj).items():
+        v_num, c_num, _chapter = free_slots[slot_index]
+        parsed = free_files[file_index]
+        assigned[(v_num, c_num)] = parsed
+        used.add(parsed.path)
+
+    for v_num, c_num, _chapter in slots:
+        if (v_num, c_num) in assigned:
+            continue
+        parsed = primary.get((v_num, c_num))
+        if parsed is None or parsed.path in used:
+            continue
+        assigned[(v_num, c_num)] = parsed
+        used.add(parsed.path)
+    return assigned
+
+
 def _align_bundle_volume_numbers(
     by_key: dict[tuple[int, int], list[ParsedVideo]],
     flat: list[tuple[int, int, Volume, Chapter]],
@@ -238,19 +325,28 @@ def _match_segments(
         by_key, align_note = _align_bundle_volume_numbers(by_key, flat)
         if align_note:
             warnings.append(align_note)
-        used: set[tuple[int, int]] = set()
-        for v_num, c_num, volume, chapter in flat:
-            group = by_key.get((v_num, c_num), [])
-            if not group:
-                continue
+        primary: dict[tuple[int, int], ParsedVideo] = {}
+        for key, group in by_key.items():
             parsed = group[0]
+            primary[key] = parsed
             if len(group) > 1:
-                extras.extend(g.path for g in group[1:])
                 warnings.append(
-                    f"Duplicate {v_num}.{c_num}; using {parsed.path.name}"
+                    f"Duplicate {key[0]}.{key[1]}; using {parsed.path.name}"
                 )
+        assigned = _pair_segment_files(primary, flat)
+        moved = 0
+        for v_num, c_num, volume, chapter in flat:
+            parsed = assigned.get((v_num, c_num))
+            if parsed is None:
+                continue
+            if (parsed.volume_number, parsed.chapter_number) != (v_num, c_num):
+                moved += 1
             title = pick_chapter_title(parsed, chapter.title, c_num)
-            if parsed.local_title and chapter.title and parsed.local_title.lower() != chapter.title.lower():
+            if (
+                parsed.local_title
+                and chapter.title
+                and not _titles_agree(parsed.local_title, chapter.title)
+            ):
                 warnings.append(
                     f"Title mismatch {v_num}.{c_num}: file {parsed.local_title!r} vs scrape {chapter.title!r}"
                 )
@@ -265,12 +361,15 @@ def _match_segments(
                     chapter_title=title,
                 )
             )
-            used.add((v_num, c_num))
+        if moved:
+            warnings.append(
+                f"Paired {moved} clip(s) by title; course order differs from the filename numbers"
+            )
         if len(items) < len(flat):
-            missing = [f"{v}.{c} {ch.title}" for v, c, _, ch in flat if (v, c) not in used]
+            missing = [f"{v}.{c} {ch.title}" for v, c, _, ch in flat if (v, c) not in assigned]
             # A handful of absent numbered clips is not a guess. A large gap is.
             if len(items) < len(flat) * 0.9:
-                missing_keys = [f"{v}.{c}" for v, c, _, _ in flat if (v, c) not in used]
+                missing_keys = [f"{v}.{c}" for v, c, _, _ in flat if (v, c) not in assigned]
                 raise MatchError(
                     "Fewer local videos than scraped chapters; refusing to guess.\n"
                     f"  Missing: {missing_keys}\n"
@@ -279,9 +378,11 @@ def _match_segments(
             warnings.append(
                 "Missing chapter file(s); they will be skipped: " + "; ".join(missing)
             )
-        for key, group in by_key.items():
-            if key not in used:
-                extras.extend(p.path for p in group)
+        used_paths = {parsed.path for parsed in assigned.values()}
+        for group in by_key.values():
+            for parsed in group:
+                if parsed.path not in used_paths:
+                    extras.append(parsed.path)
         if extras:
             warnings.append(
                 f"{len(extras)} leftover video(s) after matching chapters; "

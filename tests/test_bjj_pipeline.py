@@ -18,6 +18,7 @@ SUBCOMMANDS = (
     "transcribe",
     "prepare",
     "compare-llm",
+    "embed",
     "run",
 )
 
@@ -80,9 +81,9 @@ def test_readme_operator_path_lists_prepare():
     assert "`--method one-call`" in text
     assert "default staged" in text
     assert "`--force` re-runs" in text
-    assert "Default stages are **match, organize, detect, transcribe, prepare**." in text
-    assert "Apply match, organize, detect, transcribe, and prepare." in text
-    assert "`--force-stage match\\|organize\\|detect\\|transcribe\\|prepare`" in text
+    assert "Default stages are **match, organize, chapters, transcribe, prepare**." in text
+    assert "Apply match, organize, chapters, transcribe, and prepare" in text
+    assert "`--force-stage match\\|organize\\|chapters\\|transcribe\\|prepare\\|embed`" in text
     assert "| prepare | Every real chapter" in text
     assert "`transcript_cleaned`" in text
     assert "`concepts`" in text

@@ -1,4 +1,4 @@
-"""py -3 -m bjj_pipeline match|organize|chapters|scan|transcribe|prepare|compare-llm|run"""
+"""py -3 -m bjj_pipeline <command>. Commands and stages are listed by --help."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ _COMMAND_MODULES = {
     "transcribe": "bjj_pipeline.batch_panoscribe",
     "prepare": "bjj_pipeline.prepare",
     "compare-llm": "bjj_pipeline.compare_llm",
+    "embed": "bjj_pipeline.embed_chapters",
     "run": "bjj_pipeline.run_pipeline",
 }
 
@@ -41,10 +42,14 @@ def main(argv: list[str] | None = None) -> int:
             "usage: py -3 -m bjj_pipeline "
             f"{{{ '|'.join(COMMANDS) }}} ...\n"
         )
-        sys.stdout.write("\nSubcommands:\n")
-        for name in COMMANDS:
-            sys.stdout.write(f"  {name}\n")
-        sys.stdout.write("\nPass --help after a subcommand for its flags.\n")
+        sys.stdout.write(
+            "\nCommands: " + ", ".join(COMMANDS) + "\n"
+        )
+        sys.stdout.write(
+            "Stages: match, organize, chapters, transcribe, prepare, embed"
+            " (detect is an alias of chapters)\n"
+        )
+        sys.stdout.write("\nPass --help after a command for its flags.\n")
         return 0
     command = argv[0]
     if command not in _COMMAND_MODULES:

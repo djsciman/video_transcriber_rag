@@ -806,23 +806,20 @@ def detection_requested(argv):
 
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("video", help="video file to scan")
+    parser.add_argument(
+        "video_positional",
+        nargs="?",
+        help="video file to scan (the --video flag wins when both are set)",
+    )
     parser.add_argument(
         "color",
         nargs="?",
         type=find_color_frames.parse_hex,
         help="target color as RRGGBB hex, with or without a leading #",
     )
-    parser.add_argument(
-        "--apply",
-        action="store_true",
-        help="embed the chapter CSV into the video. Scan first when that file is missing",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="re-run the start-and-title scan even when a times sidecar exists",
-    )
+    from .cli_args import add_shared_arguments
+
+    add_shared_arguments(parser)
     parser.add_argument(
         "--fraction",
         type=float,
@@ -858,11 +855,6 @@ def build_parser():
         type=float,
         default=0.10,
         help="max value difference, 0 to 1 (default 0.10)",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        help="CSV path (default: <video stem>_chapters.csv next to the video)",
     )
     parser.add_argument(
         "--title-seconds",
@@ -1040,20 +1032,60 @@ def run(
         return _status_from_system_exit(exc)
 
 
+def _embed_only(video: Path, *, write: bool) -> int:
+    chapter_file = output_path(video)
+    if not chapter_file.is_file():
+        print(f"FAIL  embed       {video}  (no sidecar)", file=sys.stderr)
+        return 1
+    if not write:
+        print(f"RUN   embed       {video}")
+        return 0
+    try:
+        apply_chapters(video, chapter_file)
+    except SystemExit as exc:
+        return _status_from_system_exit(exc)
+    return 0
+
+
 def main(argv=None):
+    from .cli_args import note_dry_run_wins, note_ignored, require, writing
+
     configure_stdio()
     argv = sys.argv[1:] if argv is None else list(argv)
     # `--apply video` embeds sidecars that already exist. A color or a
     # detection flag selects the combined command instead.
-    if "--apply" in argv and not detection_requested(argv):
+    # Shared flags take the parsed path below so their values are not videos.
+    plain_apply = "--apply" in argv and not detection_requested(argv)
+    if plain_apply and all(
+        not arg.startswith("-") for arg in argv if arg != "--apply"
+    ):
         plain = [arg for arg in argv if arg != "--apply"]
         videos = [arg for arg in plain if not arg.startswith("-")]
-        # A video that already has a chapter file is embedded. A video
-        # with no chapter file is detected from the histogram below.
         if not videos or all(output_path(Path(video)).is_file() for video in videos):
             return apply_cli(plain)
     parser = build_parser()
     args = parser.parse_args(argv)
+    note_ignored("chapters", argv)
+    note_dry_run_wins(args)
+    if args.video is not None and args.video_positional:
+        print(
+            "note: chapters used --video; ignoring the positional video",
+            file=sys.stderr,
+        )
+    video_text = args.video if args.video is not None else args.video_positional
+    require(video_text is not None, "--video or a positional video path is required")
+    video = Path(video_text)
+    write = writing("chapters", args)
+    if args.embed:
+        return _embed_only(video, write=write)
+    if not write:
+        chapter_file = Path(args.output) if args.output is not None else output_path(video)
+        if chapter_file.is_file() and not args.force:
+            print(f"using existing {chapter_file}")
+            return 0
+        print(f"RUN   chapters   {video}")
+        return 0
+    args_video = video
     if not 0.0 <= args.fraction <= 1.0:
         print("--fraction must be between 0 and 1", file=sys.stderr)
         return 1
@@ -1067,7 +1099,7 @@ def main(argv=None):
         print("--title-seconds must be >= 0", file=sys.stderr)
         return 1
     return run(
-        args.video,
+        args_video,
         args.color,
         force=args.force,
         apply=args.apply,

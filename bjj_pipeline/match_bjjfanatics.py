@@ -19,23 +19,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Match local instructional folders to BJJ Fanatics product pages."
     )
-    parser.add_argument(
-        "--library",
-        type=Path,
-        required=True,
-        help="Library root of instructional folders.",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        required=True,
-        help="CSV path to write (folder_path, product_url).",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="Re-search folders that already have a product URL in the output CSV.",
-    )
+    from .cli_args import add_shared_arguments
+
+    add_shared_arguments(parser)
     return parser
 
 
@@ -83,11 +69,27 @@ def main(
     *,
     search: SearchFn | None = None,
 ) -> int:
-    args = build_parser().parse_args(argv)
-    live = search is None
+    from .cli_args import (
+        note_dry_run_wins,
+        note_ignored,
+        reject_different_paths,
+        require,
+        writing,
+    )
+
+    raw = list(sys.argv[1:] if argv is None else argv)
+    args = build_parser().parse_args(raw)
+    note_ignored("match", raw)
+    note_dry_run_wins(args)
+    reject_different_paths(args.matches, args.output, "--matches", "--output")
+    csv_path = args.matches or args.output
+    require(args.library is not None, "--library is required")
+    require(csv_path is not None, "--matches or --output is required")
+    preview = not writing("match", args)
+    live = search is None and not preview
     search_fn = search or search_products
     folders = collect_folders(args.library)
-    existing = {} if args.force else _load_existing(args.output)
+    existing = {} if args.force else _load_existing(csv_path)
     rows: list[dict[str, str]] = []
     for i, (folder_path, search_name) in enumerate(folders, start=1):
         key = str(folder_path.resolve())
@@ -96,6 +98,10 @@ def main(
             print(f"[{i}/{len(folders)}] Skipping (existing URL): {search_name}")
             print(f"  -> {prior}")
             rows.append({"folder_path": key, "product_url": prior})
+            continue
+        if preview:
+            print(f"[{i}/{len(folders)}] Would search: {search_name}")
+            rows.append({"folder_path": key, "product_url": ""})
             continue
         print(f"[{i}/{len(folders)}] Searching: {search_name}")
         url = ""
@@ -112,14 +118,18 @@ def main(
         if live:
             time.sleep(0.35)
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.output.open("w", newline="", encoding="utf-8") as handle:
+    if preview:
+        print(f"\nDry run: {len(rows)} rows, not writing {csv_path}")
+        return 0
+
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=["folder_path", "product_url"])
         writer.writeheader()
         writer.writerows(rows)
 
     matched = sum(1 for row in rows if row["product_url"])
-    print(f"\nWrote {len(rows)} rows ({matched} matched) to {args.output}")
+    print(f"\nWrote {len(rows)} rows ({matched} matched) to {csv_path}")
     return 0
 
 

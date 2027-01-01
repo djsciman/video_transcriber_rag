@@ -657,24 +657,20 @@ def build_parser() -> argparse.ArgumentParser:
         description="Scan a video library and transcript tree for completeness."
     )
     parser.add_argument(
-        "library",
+        "library_positional",
+        nargs="?",
         type=Path,
-        help="Video library root (instructional show folders)",
+        help="Video library root. --library wins when both are set.",
     )
     parser.add_argument(
         "transcripts",
+        nargs="?",
         type=Path,
-        help="Transcript root that mirrors the video tree as JSON",
+        help="Transcript root. --corpus wins when both are set.",
     )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=None,
-        help=(
-            "Markdown drill-down path. Default: "
-            "completeness_scan_results_<date-time>.md in the repo root"
-        ),
-    )
+    from .cli_args import add_shared_arguments
+
+    add_shared_arguments(parser)
     parser.add_argument(
         "--skip-decode",
         action="store_true",
@@ -692,6 +688,7 @@ def run(
     inspect_video: InspectVideo | None = None,
     clock: Callable[[], datetime] | None = None,
     require_tools: bool | None = None,
+    dry_run: bool = False,
 ) -> int:
     library = Path(library)
     transcripts = Path(transcripts)
@@ -722,6 +719,9 @@ def run(
         clock=lambda: when,
     )
     print(format_aggregate(report))
+    if dry_run:
+        print("\nDry run: not writing the markdown report")
+        return 0
     dest = output if output is not None else default_output_path(when)
     written = write_report(report, dest)
     print(f"\nWrote {written}")
@@ -729,13 +729,36 @@ def run(
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .cli_args import note_dry_run_wins, note_ignored, require, writing
+
+    raw = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw)
+    note_ignored("scan", raw)
+    note_dry_run_wins(args)
+    library = args.library or args.library_positional
+    transcripts = args.corpus or args.transcripts
+    if args.library is not None and args.library_positional is not None:
+        print(
+            "note: scan used --library; ignoring the positional library path",
+            file=sys.stderr,
+        )
+    if args.corpus is not None and args.transcripts is not None:
+        print(
+            "note: scan used --corpus; ignoring the positional transcript path",
+            file=sys.stderr,
+        )
+    require(library is not None, "--library or a positional library path is required")
+    require(
+        transcripts is not None,
+        "--corpus or a positional transcript path is required",
+    )
     return run(
-        args.library,
-        args.transcripts,
+        library,
+        transcripts,
         output=args.output,
         skip_decode=args.skip_decode,
+        dry_run=not writing("scan", args),
     )
 
 

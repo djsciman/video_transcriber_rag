@@ -178,19 +178,16 @@ def test_parser_has_force_and_llm_not_apply():
         ["--library", "lib", "--corpus", "corpus", "--force"]
     )
     assert args.force is True
-    assert args.llm is False
+    assert args.llm is None
     llm_on = prepare.build_parser().parse_args(
         ["--library", "lib", "--corpus", "corpus", "--llm"]
     )
     assert llm_on.llm is True
-    with pytest.raises(SystemExit):
-        prepare.build_parser().parse_args(
-            ["--library", "lib", "--corpus", "corpus", "--apply"]
-        )
-    with pytest.raises(SystemExit):
-        prepare.build_parser().parse_args(
-            ["--library", "lib", "--corpus", "corpus", "--force-stage", "prepare"]
-        )
+    applied = prepare.build_parser().parse_args(
+        ["--library", "lib", "--corpus", "corpus", "--apply", "--force-stage", "prepare"]
+    )
+    assert applied.apply is True
+    assert applied.force_stage == "prepare"
 
 
 def test_default_nests_without_calling_the_model(tmp_path: Path):

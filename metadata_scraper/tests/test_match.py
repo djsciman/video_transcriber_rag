@@ -261,3 +261,132 @@ def test_match_season_too_few_segments_aborts():
 
 def test_parse_video_imported_for_sanity():
     assert parse_video(Path("TitleVol1.mp4")).volume_number == 1
+
+
+def _fanatics_clip(volume: int, chapter: int, title: str) -> Path:
+    return Path(f"6558079811682-{volume:02d}-{chapter:02d}- {title}.mp4")
+
+
+def test_segment_match_follows_titles_when_course_order_differs():
+    """Download numbers and the course table disagree for this product.
+
+    Volume 2 inserts Standing Front Head before Elbow Pass Double.
+    Volumes 4 and 5 are swapped, and volume 5 inserts Turtle Intro first.
+    Index pairing then warns that Elbow Pass Double is Standing Front Head.
+    """
+    files = [
+        _fanatics_clip(1, index, f"Lesson {index}")
+        for index in range(1, 64)
+    ]
+    files.append(_fanatics_clip(3, 1, "Bridge"))
+    files.extend(
+        _fanatics_clip(2, index, title)
+        for index, title in enumerate(
+            (
+                "Top Entries Down Block",
+                "Knee Cut",
+                "Torreando",
+                "Broadening Our Definitions",
+                "Elbow Pass Double",
+                "Kosoto Go Behind",
+            ),
+            start=1,
+        )
+    )
+    wrestling = (
+        "Wrestling Vs Jiu Jitsu",
+        "Negating The Half Guard Pull",
+        "The Wrestlers Mindset",
+        "Preventing Four Point Position",
+        "Killing Wrestlers",
+        "Exploring Mobility",
+        "Maki Komi Peterson Roll",
+        "Knee Block Go Behind",
+        "Knee Block Go Behind To High Wrist",
+        "Knee Block Go Behind To Crucifix Back Take",
+        "Arm Drag Go Behind",
+        "Arm Trap Go Behind",
+        "Mis Directional Go Behind",
+    )
+    anaconda = (
+        "Cross Jump",
+        "Anaconda",
+        "Anaconda 2",
+        "Anaconda Back Take",
+        "Peruvian Neck Tie",
+        "Darce",
+    )
+    files.extend(_fanatics_clip(4, index, title) for index, title in enumerate(wrestling, start=1))
+    files.extend(_fanatics_clip(5, index, title) for index, title in enumerate(anaconda, start=1))
+    volumes = [
+        Volume("Volume 1", tuple(Chapter(f"Lesson {index}", 0) for index in range(1, 64))),
+        Volume(
+            "Volume 2",
+            (
+                Chapter("Top Entries / Down Block", 0),
+                Chapter("Knee Cut", 189000),
+                Chapter("Torreando", 340000),
+                Chapter("Broadening Our Definitions", 529000),
+                Chapter("Standing Front Head / Intro", 1285000),
+                Chapter("Elbow Pass Double", 1591000),
+                Chapter("Kosoto Go Behind", 1753000),
+            ),
+        ),
+        Volume("Volume 3", (Chapter("Bridge", 0),)),
+        Volume("Volume 4", tuple(Chapter(title, 0) for title in anaconda)),
+        Volume(
+            "Volume 5",
+            tuple(
+                Chapter(title, 0)
+                for title in (
+                    "Turtle Intro To Front Head",
+                    "Wrestling vs Jiu Jitsu",
+                    "Negating the Half Guard Pull",
+                    "The Wrestlers Mindset",
+                    "Preventing Four Point Position",
+                    "Killing Wrestlers",
+                    "Exploring Mobility",
+                    "Maki Komi/ Peterson Roll",
+                    "Knee Block Go Behind",
+                    "Knee Block Go Behind to High Wrist",
+                    "Knee Block Go Behind to Crucifix Back Take",
+                    "Arm Drag Go Behind",
+                    "Arm Trap Go Behind",
+                    "Mis Directional Go Behind",
+                )
+            ),
+        ),
+    ]
+    result = match_season(files, volumes)
+    paired = {
+        item.parsed.path.name: (item.volume_number, item.chapter_number, item.chapter_title)
+        for item in result.items
+    }
+    assert paired[_fanatics_clip(2, 5, "Elbow Pass Double").name] == (2, 6, "Elbow Pass Double")
+    assert paired[_fanatics_clip(2, 6, "Kosoto Go Behind").name] == (2, 7, "Kosoto Go Behind")
+    assert paired[_fanatics_clip(5, 1, "Cross Jump").name] == (4, 1, "Cross Jump")
+    assert paired[_fanatics_clip(4, 1, "Wrestling Vs Jiu Jitsu").name] == (
+        5,
+        2,
+        "Wrestling vs Jiu Jitsu",
+    )
+    assert paired[_fanatics_clip(4, 7, "Maki Komi Peterson Roll").name][0:2] == (5, 8)
+    assert not any(warning.startswith("Title mismatch") for warning in result.warnings)
+    assert any("Standing Front Head / Intro" in warning for warning in result.warnings)
+    assert any("Turtle Intro To Front Head" in warning for warning in result.warnings)
+    assert result.extras == []
+
+
+def test_title_match_does_not_steal_an_agreed_index_pair():
+    files = [
+        Path("6558079811682-01-01- Knee Cut.mp4"),
+        Path("6558079811682-01-02- Knee Cut.mp4"),
+    ]
+    volumes = [
+        Volume("Volume 1", (Chapter("Downblock", 0), Chapter("Knee Cut", 1000))),
+    ]
+    result = match_season(files, volumes)
+    by_chapter = {item.chapter_number: item.parsed.path.name for item in result.items}
+    assert by_chapter[1].endswith("01-01- Knee Cut.mp4")
+    assert by_chapter[2].endswith("01-02- Knee Cut.mp4")
+

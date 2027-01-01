@@ -916,56 +916,13 @@ def build_parser() -> argparse.ArgumentParser:
             "Walk transcribed volumes and nest chapter speech. Skip finished "
             "volumes; --force re-runs. --llm also fills transcript_cleaned, "
             "concepts, suggested_tags, and techniques. Default --method is "
-            "staged (cleanup then extract); one-call keeps the combined spec."
+            "staged (cleanup then extract); one-call keeps the combined spec. "
+            "Omitting --llm and --no-llm stays nest-only."
         )
     )
-    parser.add_argument("--library", type=Path, required=True, help="Root of instructional folders.")
-    parser.add_argument("--corpus", type=Path, required=True, help="Root for transcript JSON.")
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="Re-run prepare even when the skip artifact already exists.",
-    )
-    parser.add_argument(
-        "--llm",
-        action="store_true",
-        help=(
-            "Call the chat API to fill transcript_cleaned, concepts, "
-            "suggested_tags, and techniques. Default provider is xAI Grok 4.3."
-        ),
-    )
-    parser.add_argument(
-        "--method",
-        choices=LLM_METHODS,
-        default=DEFAULT_LLM_METHOD,
-        help=(
-            "How --llm calls the model: staged (default, cleanup then extract) "
-            "or one-call (combined spec). --provider and --model apply to both."
-        ),
-    )
-    parser.add_argument(
-        "--provider",
-        choices=sorted(LLM_PROVIDERS),
-        default=DEFAULT_LLM_PROVIDER,
-        help="Chat vendor for --llm (xai, openai, anthropic). Env: BJJ_LLM_PROVIDER.",
-    )
-    parser.add_argument(
-        "--model",
-        default=None,
-        help="Override the provider default model. Env: BJJ_LLM_MODEL.",
-    )
-    parser.add_argument(
-        "--extracted-index",
-        type=Path,
-        default=None,
-        help="SQLite extracted index to upsert after prepare writes a volume.",
-    )
-    parser.add_argument(
-        "--video",
-        type=Path,
-        default=None,
-        help="Limit to this video file or folder under --library.",
-    )
+    from .cli_args import add_shared_arguments
+
+    add_shared_arguments(parser)
     return parser
 
 
@@ -985,10 +942,30 @@ def run(
     video: Path | str | None = None,
     stdout: TextIO | None = None,
     extracted_index=None,
+    dry_run: bool = False,
 ) -> int:
     library = Path(library)
     corpus = Path(corpus)
     stdout = stdout if stdout is not None else sys.stdout
+    if dry_run:
+        try:
+            videos = select_videos(library, video)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        for video_path in videos:
+            output = output_path_for(video_path, library, corpus)
+            try:
+                label = str(video_path.relative_to(library))
+            except ValueError:
+                label = str(video_path)
+            if not prepare_eligible(output) or (
+                prepare_done(output, llm=llm, method=method) and not force
+            ):
+                _print(stdout, "SKIP", label)
+            else:
+                _print(stdout, "RUN", label)
+        return 0
     extracted_index, owned_index = _resolve_extracted_index(extracted_index)
     try:
         if extracted_index is not None:
@@ -1054,9 +1031,23 @@ def run(
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    from .cli_args import (
+        llm_enabled,
+        note_dry_run_wins,
+        note_ignored,
+        require,
+        writing,
+    )
+
+    raw = list(sys.argv[1:] if argv is None else argv)
+    args = build_parser().parse_args(raw)
+    note_ignored("prepare", raw)
+    note_dry_run_wins(args)
+    require(args.library is not None, "--library is required")
+    require(args.corpus is not None, "--corpus is required")
+    preview = not writing("prepare", args)
     index = None
-    if args.extracted_index is not None:
+    if args.extracted_index is not None and not preview:
         from coach_app.extracted_index import ExtractedIndex
 
         index = ExtractedIndex.open(args.extracted_index)
@@ -1065,12 +1056,13 @@ def main(argv: list[str] | None = None) -> int:
             args.library,
             args.corpus,
             force=args.force,
-            llm=args.llm,
+            llm=llm_enabled("prepare", args),
             method=args.method,
             provider=args.provider,
             model=args.model,
             video=args.video,
             extracted_index=index,
+            dry_run=preview,
         )
     finally:
         if index is not None:
