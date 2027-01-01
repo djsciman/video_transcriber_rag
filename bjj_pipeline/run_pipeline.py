@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Callable, Sequence, TextIO
@@ -321,6 +322,40 @@ def _stream_isatty(stdin, isatty: bool | None) -> bool:
         return isatty
     check = getattr(stdin, "isatty", None)
     return bool(check()) if callable(check) else False
+
+
+def _transcript_repo(corpus: Path) -> Path | None:
+    """Directory that contains tools/build_index.py.
+
+    --corpus is the transcript tree, often <repo>/library. The index builder
+    is tools/build_index.py in that repo, so the working directory is the
+    corpus itself when the script is there, otherwise the corpus parent.
+    """
+    for candidate in (corpus, corpus.parent):
+        if (candidate / "tools" / "build_index.py").is_file():
+            return candidate
+    return None
+
+
+def _rebuild_transcript_index(corpus: Path, stdout: TextIO) -> int:
+    root = _transcript_repo(corpus)
+    if root is None:
+        return 0
+    label = root.name
+    _print(stdout, "RUN", "build_index", label)
+    stdout.flush()
+    try:
+        completed = subprocess.run(
+            ["py", "-3", "tools/build_index.py"],
+            cwd=root,
+        )
+    except OSError as exc:
+        _print(stdout, "FAIL", "build_index", label, str(exc))
+        return 1
+    if completed.returncode:
+        _print(stdout, "FAIL", "build_index", label, f"exit {completed.returncode}")
+        return 1
+    return 0
 
 
 def run(
@@ -703,7 +738,10 @@ def run(
                     else:
                         emit("RUN", "embed", label)
 
-    return 1 if failed else 0
+    code = 1 if failed else 0
+    if apply and _rebuild_transcript_index(corpus, stdout):
+        code = 1
+    return code
 
 
 def _rel(library: Path, path: Path) -> str:

@@ -244,7 +244,7 @@ Dry-run a library (prints SKIP / RUN / FAIL; writes nothing; does not decode, Wh
 py -3 -m bjj_pipeline run --library "path\to\instructionals" --corpus "path\to\transcript-corpus"
 ```
 
-Apply match, organize, chapters, transcribe, and prepare (and the index, because `--llm` defaults on). `--embed` is a separate flag for visual sidecar remux; `--apply` does not embed. `--no-llm` nests `transcript_raw` and skips the model and the index.
+Apply match, organize, chapters, transcribe, and prepare (and the index, because `--llm` defaults on). `--embed` is a separate flag for visual sidecar remux; `--apply` does not embed. `--no-llm` nests `transcript_raw` and skips the model and the index. When that applied run finishes, it rebuilds the transcript catalog with `py -3 tools/build_index.py` in the transcript repo (`--corpus` when that folder contains `tools/build_index.py`, otherwise the parent of a `library` corpus). A dry run leaves the catalog alone.
 
 ```powershell
 py -3 -m bjj_pipeline run --library "path\to\instructionals" --corpus "path\to\transcript-corpus" --apply

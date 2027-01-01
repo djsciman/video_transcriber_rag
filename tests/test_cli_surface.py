@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -328,6 +329,141 @@ def test_url_over_one_show_reaches_organize(tmp_path: Path):
     )
     assert calls["organize"]
     assert calls["organize"][0]["url"] == "https://bjjfanatics.com/products/example"
+
+
+def _transcript_repo(tmp_path: Path) -> tuple[Path, Path]:
+    repo = tmp_path / "bjj_transcripts"
+    corpus = repo / "library"
+    corpus.mkdir(parents=True)
+    tools = repo / "tools"
+    tools.mkdir()
+    (tools / "build_index.py").write_text("# stub\n", encoding="utf-8")
+    return repo, corpus
+
+
+def test_apply_rebuilds_the_transcript_index(tmp_path: Path, monkeypatch):
+    repo, corpus = _transcript_repo(tmp_path)
+    library = tmp_path / "videos"
+    library.mkdir()
+    seen: dict = {}
+
+    def fake_run(args, cwd=None, **_kwargs):
+        seen["args"] = list(args)
+        seen["cwd"] = cwd
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(run_pipeline.subprocess, "run", fake_run)
+    code, out, _calls = _run(library, corpus, apply=True)
+
+    assert code == 0
+    assert seen["args"] == ["py", "-3", "tools/build_index.py"]
+    assert seen["cwd"] == repo
+    assert "RUN   build_index" in out
+
+
+def test_dry_run_does_not_rebuild_the_transcript_index(tmp_path: Path, monkeypatch):
+    _repo, corpus = _transcript_repo(tmp_path)
+    library = tmp_path / "videos"
+    library.mkdir()
+    called = []
+    monkeypatch.setattr(
+        run_pipeline.subprocess,
+        "run",
+        lambda *args, **kwargs: called.append((args, kwargs)),
+    )
+    code, out, _calls = _run(library, corpus, apply=False)
+
+    assert code == 0
+    assert called == []
+    assert "build_index" not in out
+
+
+def test_apply_without_the_index_script_skips_the_rebuild(tmp_path: Path, monkeypatch):
+    library = tmp_path / "videos"
+    library.mkdir()
+    called = []
+    monkeypatch.setattr(
+        run_pipeline.subprocess,
+        "run",
+        lambda *args, **kwargs: called.append(1),
+    )
+    code, out, _calls = _run(library, tmp_path / "corpus", apply=True)
+
+    assert code == 0
+    assert called == []
+    assert "build_index" not in out
+
+
+def test_index_build_failure_fails_the_run(tmp_path: Path, monkeypatch):
+    _repo, corpus = _transcript_repo(tmp_path)
+    library = tmp_path / "videos"
+    library.mkdir()
+
+    def fake_run(args, cwd=None, **_kwargs):
+        return subprocess.CompletedProcess(args, 3)
+
+    monkeypatch.setattr(run_pipeline.subprocess, "run", fake_run)
+    code, out, _calls = _run(library, corpus, apply=True)
+
+    assert code == 1
+    assert "FAIL  build_index" in out
+    assert "exit 3" in out
+
+
+def test_failed_apply_still_rebuilds_the_transcript_index(tmp_path: Path, monkeypatch):
+    repo, corpus = _transcript_repo(tmp_path)
+    library = tmp_path / "videos"
+    library.mkdir()
+    _show(library, "Show")
+    seen: dict = {}
+    buf = io.StringIO()
+
+    def fake_run(args, cwd=None, **_kwargs):
+        seen["cwd"] = cwd
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(run_pipeline.subprocess, "run", fake_run)
+    code = run_pipeline.run(
+        library,
+        corpus,
+        apply=True,
+        match=lambda _folder: "",
+        organize=lambda _folder, _url, *, apply: 0,
+        detect=lambda _video, *, force, apply: 0,
+        transcribe=lambda _video, _output, *, force: 0,
+        prepare=lambda *_args: 0,
+        stdout=buf,
+        isatty=False,
+        chapter_count=lambda _video: 0,
+    )
+
+    assert code == 1
+    assert "no product URL" in buf.getvalue()
+    assert seen["cwd"] == repo
+
+
+def test_usage_error_does_not_rebuild_the_transcript_index(tmp_path: Path, monkeypatch):
+    _repo, corpus = _transcript_repo(tmp_path)
+    library = tmp_path / "lib"
+    library.mkdir()
+    _show(library, "One")
+    _show(library, "Two")
+    called = []
+    monkeypatch.setattr(
+        run_pipeline.subprocess,
+        "run",
+        lambda *args, **kwargs: called.append(1),
+    )
+    code, out, _calls = _run(
+        library,
+        corpus,
+        apply=True,
+        urls=["https://bjjfanatics.com/products/example"],
+    )
+
+    assert code == 2
+    assert called == []
+    assert "build_index" not in out
 
 
 def test_prepare_with_concepts_runs_index_without_the_model(tmp_path: Path, monkeypatch):
