@@ -119,7 +119,7 @@ def test_apply_runs_match_organize_detect_transcribe(tmp_path: Path):
     assert "RUN" in out
     assert "match" in out.lower()
     assert "organize" in out.lower()
-    assert "detect" in out.lower()
+    assert "chapters" in out.lower()
     assert "transcribe" in out.lower()
     assert "prepare" in out.lower()
 
@@ -148,7 +148,7 @@ def test_dry_run_writes_nothing_and_does_not_transcribe(tmp_path: Path):
     after = {p.relative_to(show): p.stat().st_mtime_ns for p in show.rglob("*")}
     assert after == before
     assert "RUN" in out
-    assert "detect" in out.lower()
+    assert "chapters" in out.lower()
     assert "FAIL" not in out
 
 
@@ -197,8 +197,7 @@ def test_skip_when_artifacts_exist(tmp_path: Path):
     assert calls["match"] == []
     assert calls["organize"] == []
     assert calls["detect"] == []
-    assert [item["video"].name for item in calls["transcribe"]] == ["S01E01 - Volume 1.mp4"]
-    assert calls["transcribe"][0]["force"] is False
+    assert calls["transcribe"] == []
     assert any(line.startswith("SKIP") and "transcribe" in line for line in out.splitlines())
     assert "FAIL" not in out
 
@@ -256,8 +255,7 @@ def test_force_stage_reruns_only_that_unit(tmp_path: Path):
     assert calls["match"] == []
     assert calls["organize"]
     assert calls["detect"] == []
-    assert [item["video"].name for item in calls["transcribe"]] == ["S01E01 - Volume 1.mp4"]
-    assert calls["transcribe"][0]["force"] is False
+    assert calls["transcribe"] == []
     assert "organize" in out.lower()
 
 
@@ -489,23 +487,19 @@ def test_apply_does_not_embed_without_flag(tmp_path: Path):
 def test_embed_flag_is_separate_from_apply(tmp_path: Path):
     library = tmp_path / "lib"
     library.mkdir()
-    show = _show(library, "Half Guard Anthology")
-    (show / "tvshow.nfo").write_text("<tvshow/>", encoding="utf-8")
-    matches = library / "bjjfanatics_matches.csv"
-    matches.write_text(
-        f"folder_path,product_url\n{show.resolve()},https://bjjfanatics.com/products/half-guard\n",
+    show = _organized_show(library, "Half Guard Anthology", ["S01E01 - Volume 1.mp4"])
+    video = show / "Season 01" / "S01E01 - Volume 1.mp4"
+    video.with_name(f"{video.stem}_chapters.csv").write_text(
+        "Chapter,StartTimestamp,EndTimestamp\n",
         encoding="utf-8",
     )
     corpus = tmp_path / "corpus"
-    out_json = corpus / show.name / "Volume 1.json"
-    out_json.parent.mkdir(parents=True)
-    out_json.write_text(_DONE_TRANSCRIPT, encoding="utf-8")
 
-    code, out, calls = _run(library, corpus, apply=True, embed=True)
+    code, out, calls = _run(library, corpus, apply=True, embed=True, chapter_count=lambda _video: 0)
 
     assert code == 0
-    assert any(item["apply"] is False for item in calls["detect"])
-    assert any(item["apply"] is True for item in calls["detect"])
+    assert calls["detect"]
+    assert all(item["apply"] is True for item in calls["detect"])
     assert "embed" in out.lower()
 
 
@@ -592,9 +586,7 @@ def test_apply_stamps_transcript_when_transcript_raw_exists(tmp_path: Path):
     code, out, calls = _run(library, corpus, apply=True, chapter_count=lambda _video: 2)
 
     assert code == 0
-    assert [item["video"].name for item in calls["transcribe"]] == ["S01E01 - Volume 1.mp4"]
-    assert calls["transcribe"][0]["output"] == out_json
-    assert calls["transcribe"][0]["force"] is False
+    assert calls["transcribe"] == []
     assert any(line.startswith("SKIP") and "transcribe" in line for line in out.splitlines())
 
 
@@ -661,7 +653,7 @@ def test_parser_omitting_apply_is_dry_run():
     assert args.embed is False
     assert args.force is False
     assert args.force_stage is None
-    assert args.llm is False
+    assert args.llm is None
 
 
 def _organized_show(library: Path, name: str, videos: list[str]) -> Path:
@@ -696,7 +688,7 @@ def test_detect_skips_when_container_has_chapters(tmp_path: Path):
     assert probed == ["S01E01 - Volume 1.mp4"]
     assert calls["detect"] == []
     assert "SKIP" in out
-    assert "detect" in out.lower()
+    assert "chapters" in out.lower()
     assert show.name in out
 
 
@@ -714,7 +706,7 @@ def test_detect_skips_when_sidecar_exists(tmp_path: Path):
     assert code == 0
     assert calls["detect"] == []
     assert "SKIP" in out
-    assert "detect" in out.lower()
+    assert "chapters" in out.lower()
     assert sidecar.read_text(encoding="utf-8") == "Chapter,StartTimestamp,EndTimestamp\n"
 
 
@@ -748,7 +740,7 @@ def test_force_does_not_detect_when_container_has_chapters(tmp_path: Path):
     assert code == 0
     assert calls["detect"] == []
     assert "SKIP" in out
-    assert "detect" in out.lower()
+    assert "chapters" in out.lower()
 
 
 def test_uncombined_chapter_file_season_warns_and_skips_detect(tmp_path: Path):
@@ -763,12 +755,14 @@ def test_uncombined_chapter_file_season_warns_and_skips_detect(tmp_path: Path):
 
     code, out, calls = _run(library, corpus, apply=True)
 
-    assert code == 0
+    assert code == 1
     assert calls["detect"] == []
+    assert calls["transcribe"] == []
+    assert "no chapters" in out
     assert "WARN" in out
     assert "uncombined" in out.lower()
     assert "SKIP" in out
-    assert "detect" in out.lower()
+    assert "chapters" in out.lower()
 
 
 def test_force_stage_detect_runs_on_uncombined_season(tmp_path: Path):
@@ -821,22 +815,17 @@ def test_parser_force_stage_includes_detect():
             "detect",
         ]
     )
-    assert args.force_stage == "detect"
+    assert args.force_stage == "chapters"
     assert run_pipeline.DEFAULT_STAGES == (
         "match",
         "organize",
-        "detect",
+        "chapters",
         "transcribe",
         "prepare",
     )
-    assert run_pipeline.STAGE_CHOICES == (
-        "match",
-        "organize",
-        "detect",
-        "transcribe",
-        "prepare",
-        "embed",
-    )
+    assert "detect" in run_pipeline.STAGE_CHOICES
+    assert "chapters" in run_pipeline.STAGE_CHOICES
+    assert "embed" in run_pipeline.STAGE_CHOICES
 
 
 def _eligible_payload() -> dict:
@@ -898,10 +887,11 @@ def test_embed_does_not_imply_prepare(tmp_path: Path):
         library, corpus, apply=True, stages=("match",), embed=True
     )
 
-    assert code == 0
+    assert code == 1
     assert calls["prepare"] == []
+    assert calls["detect"] == []
     assert "prepare" not in out.lower()
-    assert "embed" in out.lower()
+    assert "no sidecar" in out
 
 
 def test_dry_run_prints_run_for_prepare_and_does_not_call_it(tmp_path: Path):
@@ -1224,7 +1214,7 @@ def test_completer_down_nests_raw_prints_fail_then_retry_fills_cleaned(
     )
     _write_corpus_json(out_json, _eligible_payload())
 
-    def down(_prompt: str) -> str:
+    def down(_prompt: str, **_kwargs) -> str:
         raise OSError("connection refused")
 
     monkeypatch.setattr("bjj_pipeline.prepare.complete_chat", down)
@@ -1249,7 +1239,7 @@ def test_completer_down_nests_raw_prints_fail_then_retry_fills_cleaned(
     assert "transcript_cleaned" not in guard
     assert "techniques" not in guard
 
-    def up(_prompt: str) -> str:
+    def up(_prompt: str, **_kwargs) -> str:
         return json.dumps(
             {
                 "transcript_cleaned": "pared later",

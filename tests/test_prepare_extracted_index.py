@@ -319,5 +319,5 @@ def test_parser_extracted_index_path():
     )
     assert defaulted.extracted_index is None
     assert defaulted.method == "staged"
-    assert defaulted.llm is False
+    assert defaulted.llm is None
 

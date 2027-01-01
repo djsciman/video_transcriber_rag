@@ -609,25 +609,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Complete each volume transcript without repeating speech."
     )
-    parser.add_argument("input_dir", type=Path, help="Root directory of videos")
-    parser.add_argument("output_dir", type=Path, help="Root directory for JSON outputs")
+    parser.add_argument(
+        "input_dir",
+        nargs="?",
+        type=Path,
+        help="Root directory of videos. --library wins when both are set.",
+    )
+    parser.add_argument(
+        "output_dir",
+        nargs="?",
+        type=Path,
+        help="Root directory for JSON outputs. --corpus wins when both are set.",
+    )
+    from .cli_args import add_shared_arguments
+
+    add_shared_arguments(parser)
     parser.add_argument(
         "--ocr",
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Enable or disable on-screen OCR (default: disabled). "
         "Passed only when speech is requested.",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="Re-run speech even when nested transcript_raw already exists.",
-    )
-    parser.add_argument(
-        "--video",
-        type=Path,
-        default=None,
-        help="Limit to this video file or folder under input_dir.",
     )
     return parser
 
@@ -792,6 +794,7 @@ def run(
     speech_available: bool | None = None,
     chapter_available: bool | None = None,
     count_hotword_tokens: TokenCounter | None = None,
+    dry_run: bool = False,
 ) -> int:
     """Complete every volume under ``input_dir``. Returns process exit status."""
     input_dir = Path(input_dir)
@@ -820,6 +823,23 @@ def run(
         print("Found 0 video(s)")
         print("\nDone. Created: 0  Updated: 0  Unchanged: 0  Failed: 0")
         return 0
+
+    if dry_run:
+        failed = 0
+        for out, videos in pairs:
+            if len(videos) != 1:
+                failed += 1
+                print(f"FAIL  {len(videos)} videos share {out} (shared path)")
+                continue
+            video = videos[0]
+            try:
+                _existing, info = inspect_transcript(out)
+                done = bool(info["transcript_raw_present"])
+            except TranscriptError:
+                done = False
+            status = "SKIP" if done and not force else "RUN"
+            print(f"{status:<4}  {'transcribe':<10}  {video}")
+        return 1 if failed else 0
 
     # Decide whether any volume needs speech before checking the speech program.
     needs_speech = False
@@ -878,14 +898,34 @@ def run(
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .cli_args import note_dry_run_wins, note_ignored, require, writing
+
+    raw = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw)
+    note_ignored("transcribe", raw)
+    note_dry_run_wins(args)
+    library = args.library or args.input_dir
+    corpus = args.corpus or args.output_dir
+    if args.library is not None and args.input_dir is not None:
+        print(
+            "note: transcribe used --library; ignoring the positional input path",
+            file=sys.stderr,
+        )
+    if args.corpus is not None and args.output_dir is not None:
+        print(
+            "note: transcribe used --corpus; ignoring the positional output path",
+            file=sys.stderr,
+        )
+    require(library is not None, "--library or a positional input directory is required")
+    require(corpus is not None, "--corpus or a positional output directory is required")
     return run(
-        args.input_dir,
-        args.output_dir,
+        library,
+        corpus,
         ocr=args.ocr,
         force=args.force,
         video=args.video,
+        dry_run=not writing("transcribe", args),
     )
 
 

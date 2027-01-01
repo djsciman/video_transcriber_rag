@@ -10,5 +10,6 @@ COMMANDS = (
     "transcribe",
     "prepare",
     "compare-llm",
+    "embed",
     "run",
 )

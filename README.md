@@ -12,7 +12,7 @@ Organizes local instructionals against [BJJ Fanatics](https://bjjfanatics.com/) 
 
 | Command | Purpose |
 |--------|---------|
-| `py -3 -m bjj_pipeline run` | One command: match, organize, detect, transcribe, prepare (skip finished work; `--apply` to write) |
+| `py -3 -m bjj_pipeline run` | One command: match, organize, chapters, transcribe, prepare, then the extracted index when `--llm` is on (the default). Skip finished work; `--apply` to write. `detect` is an alias of chapters. |
 | `py -3 -m bjj_pipeline organize` | Scrape a BJJ Fanatics product page (or a BrainLearns course page) and reorganize a local folder as a Jellyfin/TMM TV show (NFO, artwork, volumes, named chapters) |
 | `py -3 -m bjj_pipeline match` | Match local folder names to BJJ Fanatics product URLs and write `bjjfanatics_matches.csv` |
 | `py -3 -m bjj_pipeline chapters` | Detect title-card chapter starts, OCR titles, write sidecar CSVs, optionally embed chapters into the video |
@@ -232,9 +232,9 @@ py -3 -m pytest tests/test_curated_store.py tests/test_persist_store.py tests/te
 
 ## Typical pipeline workflow
 
-Order is **match → organize (concat into volumes) → detect if needed → transcribe → prepare**.
+Order is **match → organize (concat into volumes) → chapters if needed → transcribe → prepare → index**.
 
-One command walks top-level instructional folders. Default stages are **match, organize, detect, transcribe, prepare**. Detect skips a volume that already has container chapters or a sidecar chapter file. A season that still looks like uncombined chapter files warns and skips detect unless `--force-stage detect`. Visual embed stays opt-in (`--embed`); `--apply` writes detect sidecars only.
+One command walks top-level instructional folders. Default stages are **match, organize, chapters, transcribe, prepare**. `detect` is an alias of the chapters stage. Chapters skips a volume that already has container chapters or a sidecar chapter file. A season that still looks like uncombined chapter files warns and skips chapters unless `--force-stage chapters`. Visual embed stays opt-in (`--embed`); `--apply` writes chapter sidecars only. `--llm` defaults on for `run` and upserts the extracted index after prepare. `--no-llm` is the nest-only pass and does not call the model or the index.
 
 ### One pipeline command
 
@@ -244,32 +244,42 @@ Dry-run a library (prints SKIP / RUN / FAIL; writes nothing; does not decode, Wh
 py -3 -m bjj_pipeline run --library "path\to\instructionals" --corpus "path\to\transcript-corpus"
 ```
 
-Apply match, organize, detect, transcribe, and prepare. `--embed` is a separate flag for visual sidecar remux; `--apply` does not embed.
+Apply match, organize, chapters, transcribe, and prepare (and the index, because `--llm` defaults on). `--embed` is a separate flag for visual sidecar remux; `--apply` does not embed. `--no-llm` nests `transcript_raw` and skips the model and the index.
 
 ```powershell
 py -3 -m bjj_pipeline run --library "path\to\instructionals" --corpus "path\to\transcript-corpus" --apply
 ```
 
+Every command accepts the same flags. A flag the command does not use prints `note: <command> ignores --flag` when it was passed. `--dry-run` wins over `--apply`.
+
 | Flag | Meaning |
 |------|---------|
-| (omit `--apply`) | Dry run: print SKIP / RUN / FAIL, no writes, no decode, no speech, no xAI API |
-| `--apply` | Write match CSV, organize volumes, detect sidecars, transcripts, and chapter speech. Does **not** embed chapter sidecars |
-| `--embed` | Visual remux of sidecar chapter files into volumes. Opt-in; not implied by `--apply` |
-| `--force` | Re-run every selected stage even when its artifact exists |
-| `--force-stage match\|organize\|detect\|transcribe\|prepare` | Re-run only that unit |
-| `--llm` | During prepare, call Grok 4.3 for `transcript_cleaned` / `concepts` / `suggested_tags` / `techniques`. Default is nest-only. Default method is staged; `prepare --llm --method one-call` keeps the combined spec |
-| `--video` | Limit detect, transcribe, and prepare to this video file or folder under `--library` (absolute, or relative to `--library`) |
-| `--matches` | Match CSV path (default: `LIBRARY/bjjfanatics_matches.csv`) |
+| `--library` | Video root. For organize, a show folder is a library of one show. `--folder` is an alias on organize. |
+| `--corpus` | Transcript tree. Transcribe's output root and scan's transcript root. |
+| `--video` | One file or folder. chapters and embed require a video. |
+| `--url` | Product URL. Repeat for several products on one show. A library of more than one show rejects it. |
+| `--matches` | Match CSV. On match, `--output` is an alias. Both with different paths is an error. |
+| `--output` | Scan markdown, chapters CSV, or compare-llm directory. Other commands accept it and note that they ignore it. |
+| `--apply` | Write. Default for run, organize, chapters, and embed is preview. transcribe, prepare, match, scan, and compare-llm write unless `--dry-run`. |
+| `--dry-run` | Preview. Wins over `--apply`. |
+| `--force` | Redo a selected stage whose own artifact already exists. Does not override a missing dependency. |
+| `--force-stage match\|organize\|chapters\|transcribe\|prepare\|embed` | Run this stage even if it is already done, or the artifact it needs is missing. Other selected stages still run. `detect` is an alias of chapters. |
+| `--stages` | Comma-separated stages for `run` (default match, organize, chapters, transcribe, prepare). |
+| `--embed` | Visual remux of an existing sidecar. Does not scan. Not implied by `--apply`. |
+| `--llm` / `--no-llm` | Staged extract. Default on for `run`, off for `prepare`. `--no-llm` nests only and does not call the model or the index. |
+| `--method` | `staged` (default) or `one-call`. |
+| `--provider` / `--model` | Chat vendor and model. Env: `BJJ_LLM_PROVIDER`, `BJJ_LLM_MODEL`. |
+| `--extracted-index` | SQLite extracted index. Honored by `run` and `prepare`. |
 
-Skip unless `--force` / `--force-stage`:
-
-| Stage | Skip when |
-|-------|-----------|
-| match | That folder already has a product URL in the match CSV |
-| organize | The show folder already has `tvshow.nfo` **and** at least one `Season ##` folder |
-| detect | The volume already has container chapters, or a sidecar chapter file exists. Uncombined chapter-file seasons warn and skip unless `--force-stage detect` |
-| transcribe | Every titled chapter in the mirrored corpus JSON already has `transcript_raw` |
-| prepare | Every real chapter already has `transcript_raw`. With `--llm` (staged), nest is done and every chapter with speech already has a `transcript_cleaned` string and a `concepts` list. With `--method one-call`, nest is done and every chapter with speech already has `transcript_cleaned`, `concepts`, and `suggested_tags` |
+| Stage | Needs | Skip when |
+|-------|-------|-----------|
+| match | — | That folder already has a product URL in the match CSV |
+| organize | a product URL | The show folder already has `tvshow.nfo` and at least one `Season ##` folder |
+| chapters | the volume file | Container chapters or a sidecar exist. Uncombined chapter files warn and skip unless `--force-stage chapters` |
+| transcribe | container chapters or a sidecar | Every titled chapter already has `transcript_raw`. Inside `run`, a missing chapter artifact prints `SKIP (no chapters)` unless chapters succeeded in this run or `--force-stage transcribe` |
+| prepare | Every real chapter already has `transcript_raw` | Nest is done. With `--llm` (staged), every chapter with speech already has a `transcript_cleaned` string and a `concepts` list. With `--method one-call`, those chapters also have `suggested_tags` |
+| index | a `concepts` list, and the volume is not upserted yet | Printed as part of prepare when `--llm` is on. Not a command and not a `--stages` choice |
+| embed | a sidecar CSV | Opt-in. A missing sidecar is FAIL, not a scan |
 
 A CSV product URL is the organize URL with no yes/no prompt. One product URL per instructional folder. Missing URL outside a terminal fails that instructional's organize. Leftover multi-instructional bundle folders are out of this pipeline; flatten them by hand.
 
@@ -422,6 +432,12 @@ py -3 -m bjj_pipeline.find_color_frames "path\to\Volume 1.webm" 000000
 ### Batch-transcribe a video tree
 
 ```powershell
+py -3 -m bjj_pipeline transcribe --library "path\to\videos" --corpus "path\to\transcript-corpus"
+```
+
+The positional form is still accepted:
+
+```powershell
 py -3 -m bjj_pipeline transcribe "path\to\videos" "path\to\transcript-corpus"
 ```
 
@@ -487,6 +503,12 @@ py -3 -m bjj_pipeline compare-llm --corpus "path\to\transcript-corpus" --out "pa
 ### Scan library completeness
 
 Walk a video library and a mirrored transcript tree, print aggregate percents, and write a markdown drill-down of every video or instructional that does not meet the rubric:
+
+```powershell
+py -3 -m bjj_pipeline scan --library "path\to\video-library" --corpus "path\to\transcript-corpus"
+```
+
+The positional form is still accepted:
 
 ```powershell
 py -3 -m bjj_pipeline scan "path\to\video-library" "path\to\transcript-corpus"
